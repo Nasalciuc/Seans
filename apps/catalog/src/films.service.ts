@@ -45,8 +45,7 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
 
   async onModuleInit(): Promise<void> {
     await this.bus.subscribe({
-      'rating.film.updated': ({ data, occurredAt }) =>
-        this.films.saveRating({ ...data, ratedAt: new Date(occurredAt) }),
+      'rating.film.updated': ({ data }) => this.films.saveRating(data),
     });
     this.relay.start();
     this.cleanup.start();

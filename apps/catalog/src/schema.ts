@@ -60,12 +60,14 @@ export const films = pgTable(
 
     status: filmStatus().notNull().default('draft'),
     releaseAt: timestamp({ withTimezone: true }),
+    /** Grows every time the film is published, for example with another date. */
+    releaseVersion: integer().notNull().default(0),
 
     // A copy of what the rating service says, so that lists can be sorted here.
     votes: integer().notNull().default(0),
     ratingAverage: doublePrecision().notNull().default(0),
     ratingWeighted: doublePrecision().notNull().default(0),
-    ratedAt: timestamp({ withTimezone: true }).notNull().default(sql`'epoch'`),
+    ratingVersion: integer().notNull().default(0),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })

@@ -56,7 +56,6 @@ export const filmStats = pgTable(
     sum: integer().notNull(),
     /** How many people gave 1, 2, … 10. */
     histogram: integer().array().notNull(),
-    changedAt: timestamp({ withTimezone: true }).notNull(),
     /** Grows with every change of the totals. */
     version: integer().notNull().default(1),
     /** The last version the broker has taken. While it is behind, there is something to announce. */
@@ -75,8 +74,8 @@ export const filmStats = pgTable(
 export const films = pgTable('films', {
   filmId: uuid().primaryKey(),
   releaseAt: timestamp({ withTimezone: true }),
-  /** When the catalogue announced it. What we asked for ourselves is older than any announcement. */
-  announcedAt: timestamp({ withTimezone: true, mode: 'string' }).notNull().default(sql`'epoch'`),
+  /** Theirs, and it grows. */
+  version: integer().notNull(),
 });
 
 export const reviews = pgTable(

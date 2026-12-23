@@ -151,13 +151,17 @@ describe('catalog', () => {
       expect((await catalog.getFilm({ locale: 'ro', slug })).film?.film?.releaseAt).toEqual(
         releaseAt,
       );
-      await eventually(async () =>
-        expect(published.find((e) => e.data.filmId === filmId)?.data).toEqual({
-          filmId,
-          slug,
-          releaseAt,
-        }),
-      );
+      const told = () => published.map(({ data }) => data).filter((film) => film.filmId === filmId);
+      const first = { filmId, slug, releaseAt, version: 1 };
+      await eventually(async () => expect(told()).toEqual([first]));
+
+      // Another date is newer than the first one, in what it tells and in what it answers.
+      const later = new Date('2027-03-01T18:00:00Z');
+      await catalog.publishFilm({ filmId, releaseAt: later }, admin);
+      const second = { ...first, releaseAt: later, version: 2 };
+      await eventually(async () => expect(told()).toEqual([first, second]));
+      const { films } = await catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
+      expect(films).toMatchObject([{ releaseAt: later, releaseVersion: 2 }]);
     });
 
     it('counts a new film in its genre at once, even if the list was just read', async () => {
@@ -258,12 +262,9 @@ describe('catalog', () => {
 
     it('takes a newer rating and ignores an older one that arrives late', async () => {
       const filmId = await add({ slug: 'votat' });
-      const rating = (votes: number) => ({ filmId, votes, average: 8, weighted: 7 });
-      const at = (seconds: number) => ({
-        occurredAt: new Date(Date.now() + seconds * 1000).toISOString(),
-      });
-      await deliver(bus, 'rating.film.updated', rating(20), at(0));
-      await deliver(bus, 'rating.film.updated', rating(10), at(-60));
+      const rating = { filmId, average: 8, weighted: 7 };
+      await deliver(bus, 'rating.film.updated', { ...rating, votes: 20, version: 2 });
+      await deliver(bus, 'rating.film.updated', { ...rating, votes: 10, version: 1 });
       const { films } = await catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
       expect(films[0]?.rating?.votes).toBe(20);
     });
@@ -300,11 +301,18 @@ describe('catalog', () => {
     });
 
     it('puts the title before a mention in a description', async () => {
-      await add({
-        slug: 'far',
-        translations: [{ locale: 'ro', title: 'Farul', tagline: '', overview: '' }],
-      });
-      expect((await search('farul'))[0]).toBe('far');
+      const named = (title: string, overview: string) => [
+        { locale: 'ro', title, tagline: '', overview },
+      ];
+      await add({ slug: 'far', translations: named('Farul', '') });
+      await add({ slug: 'pescari', translations: named('Pescarii', 'Trei frați și farul lor.') });
+      expect(await search('farul')).toEqual(['far', 'pescari']);
+
+      const { rows } = await sql.query(`
+        SELECT words::text FROM film_search JOIN films ON id = film_id
+        WHERE slug IN ('far', 'pescari') ORDER BY slug`);
+      expect(rows[0].words).toMatch(/'farul':\d+A/);
+      expect(rows[1].words).toMatch(/'farul':\d+C/);
     });
 
     it('treats the query as text, not as a query language', async () => {

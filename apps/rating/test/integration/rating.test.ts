@@ -45,12 +45,17 @@ const film = (id: string): Film => ({
   genres: [],
   rating: undefined,
   openLicence: false,
+  releaseVersion: 1,
+});
+const days = () => ({
+  lastHour: new Date(Date.now() - HOUR_MS),
+  tomorrow: new Date(Date.now() + 24 * HOUR_MS),
 });
 
 describe('rating', () => {
   const announced: EventEnvelope<'rating.film.updated'>[] = [];
   const missing = new Set<string>();
-  const releases = new Map<string, Date>();
+  const releases = new Map<string, Partial<Film>>();
   let questions = 0;
   const catalog: FakeHandlers<typeof CatalogServiceService> = {
     getFilmsByIds: ({ ids }) => {
@@ -58,7 +63,7 @@ describe('rating', () => {
       return {
         films: ids
           .filter((id) => !missing.has(id))
-          .map((id) => ({ ...film(id), releaseAt: releases.get(id) })),
+          .map((id) => ({ ...film(id), ...releases.get(id) })),
       };
     },
   };
@@ -105,11 +110,9 @@ describe('rating', () => {
 
   const statsOf = async (filmId: string) =>
     (await rating.getFilmStats({ filmIds: [filmId] })).stats[0];
-  /** When a film comes out, as far as this service knows. */
-  const savedRelease = async (filmId: string): Promise<Date | null | undefined> => {
-    const { rows } = await sql.query('SELECT release_at FROM films WHERE film_id = $1', [filmId]);
-    return rows[0]?.release_at;
-  };
+  /** What the catalogue says when it publishes a film, once more if the date has changed. */
+  const announce = (filmId: string, releaseAt: Date, version: number) =>
+    deliver(bus, 'catalog.film.published', { filmId, slug: 'film', releaseAt, version });
 
   describe('votes', () => {
     it('counts 10,000 votes arriving at once exactly, double clicks included', async () => {
@@ -215,8 +218,9 @@ describe('rating', () => {
       }
       expect(heard()).toHaveLength(1);
       await eventually(async () => expect(heard().at(-1)?.data.votes).toBe(6), 8000);
+      const [first, last] = heard().map(({ data }) => data);
       expect(heard()).toHaveLength(2);
-      const last = heard().at(-1)?.data;
+      expect(last?.version).toBeGreaterThan(first?.version ?? 0);
       expect(last?.average).toBe(10);
       expect(last?.weighted).toBeCloseTo((6 * 10 + 65) / 16, 10);
     }, 15_000);
@@ -226,9 +230,8 @@ describe('rating', () => {
       // new votes were added up while an older total was on its way.
       const [abandoned, overtaken] = [crypto.randomUUID(), crypto.randomUUID()];
       await sql.query(
-        `INSERT INTO film_stats (film_id, votes, sum, histogram, changed_at, announced_at,
-           version, announced_version)
-         SELECT id, 2, 14, '{0,0,0,0,0,0,2,0,0,0}', now() - interval '1 second', now(), version, version - 1
+        `INSERT INTO film_stats (film_id, votes, sum, histogram, announced_at, version, announced_version)
+         SELECT id, 2, 14, '{0,0,0,0,0,0,2,0,0,0}', now(), version, version - 1
          FROM (VALUES ($1::uuid, 1), ($2::uuid, 7)) AS left_behind (id, version)`,
         [abandoned, overtaken],
       );
@@ -245,24 +248,6 @@ describe('rating', () => {
       await eventually(async () => expect((await settled()).rowCount).toBe(2));
     }, 15_000);
 
-    it('gives a newer rating a later time, even after the clock was set back', async () => {
-      const filmId = crypto.randomUUID();
-      const { rows } = await sql.query(
-        `INSERT INTO film_stats (film_id, votes, sum, histogram, changed_at, announced_version)
-         VALUES ($1, 1, 5, '{0,0,0,0,1,0,0,0,0,0}', now() + interval '1 hour', 1)
-         RETURNING changed_at`,
-        [filmId],
-      );
-      await rating.putVote({ filmId, value: 5 }, person());
-      const heard = await eventually(async () => {
-        const event = announced.find(({ data }) => data.filmId === filmId);
-        if (!event) throw new Error('not announced yet');
-        return event;
-      });
-      expect(heard.data.votes).toBe(2);
-      expect(Date.parse(heard.occurredAt)).toBeGreaterThan(rows[0].changed_at.getTime());
-    });
-
     it('needs a film that exists, and asks the catalogue about it once', async () => {
       const [filmId, ghost] = [crypto.randomUUID(), crypto.randomUUID()];
       missing.add(ghost);
@@ -277,7 +262,7 @@ describe('rating', () => {
     it('opens when the film comes out, not before', async () => {
       const filmId = crypto.randomUUID();
       const ana = person();
-      releases.set(filmId, new Date(Date.now() + 1500));
+      releases.set(filmId, { releaseAt: new Date(Date.now() + 1500) });
       const early = { code: 'FAILED_PRECONDITION', reason: 'film_not_released' };
       const body = 'Am văzut doar trailerul, dar tot am o părere.';
       await expect(rating.putVote({ filmId, value: 10 }, ana)).rejects.toMatchObject(early);
@@ -289,22 +274,26 @@ describe('rating', () => {
     it('follows a release that is put off, whatever order the news comes in', async () => {
       const filmId = crypto.randomUUID();
       const ana = person();
-      const lastHour = new Date(Date.now() - HOUR_MS);
-      const tomorrow = new Date(Date.now() + 24 * HOUR_MS);
-      releases.set(filmId, lastHour);
+      const { lastHour, tomorrow } = days();
+      releases.set(filmId, { releaseAt: lastHour, releaseVersion: 1 });
       await rating.putVote({ filmId, value: 10 }, ana);
 
-      const announce = (releaseAt: Date, secondsAgo: number) => {
-        const occurredAt = new Date(Date.now() - secondsAgo * 1000).toISOString();
-        const film = { filmId, slug: 'film', releaseAt };
-        return deliver(bus, 'catalog.film.published', film, { occurredAt });
-      };
-      await announce(tomorrow, 5);
-      await announce(lastHour, 60);
+      await announce(filmId, tomorrow, 3);
+      await announce(filmId, lastHour, 2);
       await expect(rating.putVote({ filmId, value: 9 }, ana)).rejects.toMatchObject({
         reason: 'film_not_released',
         details: { releaseAt: tomorrow.toISOString() },
       });
+    });
+
+    it('does not go back when an answer is followed by news from before it', async () => {
+      const filmId = crypto.randomUUID();
+      const { lastHour, tomorrow } = days();
+      releases.set(filmId, { releaseAt: tomorrow, releaseVersion: 2 });
+      const early = { reason: 'film_not_released' };
+      await expect(rating.putVote({ filmId, value: 9 }, person())).rejects.toMatchObject(early);
+      await announce(filmId, lastHour, 1);
+      await expect(rating.putVote({ filmId, value: 9 }, person())).rejects.toMatchObject(early);
     });
 
     it('hears it from the table when another instance was the one to be told', async () => {
@@ -318,29 +307,16 @@ describe('rating', () => {
       });
     });
 
-    it('keeps the later of two announcements made in the same millisecond', async () => {
-      const filmId = crypto.randomUUID();
-      const [first, second] = [1, 2].map((days) => new Date(Date.now() + days * 24 * HOUR_MS));
-      const announce = (releaseAt: Date | undefined, occurredAt: string) => {
-        const film = { filmId, slug: 'film', releaseAt };
-        return deliver(bus, 'catalog.film.published', film, { occurredAt });
-      };
-      await announce(first, '2026-12-18T18:00:00.000100Z');
-      await announce(second, '2026-12-18T18:00:00.000200Z');
-      expect(await savedRelease(filmId)).toEqual(second);
-    });
-
     it.each([
-      ['that the film is out', [new Date(Date.now() - HOUR_MS)]],
+      ['that the film is out', [{ releaseAt: days().lastHour, releaseVersion: 1 }]],
       ['that there is no such film', []],
     ])('believes an announcement that comes while the catalogue still says %s', async (_, out) => {
       const filmId = crypto.randomUUID();
-      const releaseAt = new Date(Date.now() + 24 * HOUR_MS);
       const { getFilmsByIds } = catalog;
       onTestFinished(() => void Object.assign(catalog, { getFilmsByIds }));
       catalog.getFilmsByIds = async () => {
-        await deliver(bus, 'catalog.film.published', { filmId, slug: 'film', releaseAt });
-        return { films: out.map((releasedAt) => ({ ...film(filmId), releaseAt: releasedAt })) };
+        await announce(filmId, days().tomorrow, 2);
+        return { films: out.map((release) => ({ ...film(filmId), ...release })) };
       };
       await expect(rating.putVote({ filmId, value: 10 }, person())).rejects.toMatchObject({
         reason: 'film_not_released',

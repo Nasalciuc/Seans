@@ -123,7 +123,6 @@ function Code({
       const body = { challengeId: challenge.id, code: value };
       return logIn((signal) => unwrap(publicApi.POST('/api/v1/auth/verify', { body, signal })));
     },
-    onSuccess: () => router.replace(goTo),
     onError: () => {
       setCode('');
       input.current?.focus();
@@ -135,7 +134,9 @@ function Code({
     const digits = value.replace(/\D/g, '').slice(0, CODE_LENGTH);
     setCode(digits);
     // The last digit is the button.
-    if (digits.length === CODE_LENGTH && !verify.isPending) verify.mutate(digits);
+    if (digits.length !== CODE_LENGTH || verify.isPending) return;
+    // Here, not above: whoever has gone back to the address in the meantime is not moved.
+    verify.mutate(digits, { onSuccess: () => router.replace(goTo) });
   };
 
   return (

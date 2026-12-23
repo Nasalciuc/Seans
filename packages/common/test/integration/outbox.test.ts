@@ -6,13 +6,13 @@ import { outboxOldest } from '../../src/metrics.js';
 import { addToOutbox, OutboxRelay, outbox } from '../../src/outbox.js';
 import { createTestBroker, createTestDatabase, eventually, testLogger } from '../../src/testing.js';
 
-const film = { filmId: 'f-1', slug: 'sintel', releaseAt: undefined };
-const rating = { filmId: 'f-1', votes: 7, average: 8, weighted: 7 };
+const film = { filmId: 'f-1', slug: 'sintel', releaseAt: undefined, version: 1 };
+const rating = { filmId: 'f-1', votes: 7, average: 8, weighted: 7, version: 1 };
 
 describe('outbox', () => {
   /** Connected to nothing, like a bus whose broker is down. */
   const cutOff = new EventBus('amqp://127.0.0.1:1', 'sender', testLogger);
-  const received: { id: string; slug: string; occurredAt: string }[] = [];
+  const received: { id: string; slug: string }[] = [];
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let handle: DatabaseHandle<{ outbox: typeof outbox }>;
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
@@ -42,8 +42,8 @@ describe('outbox', () => {
     receiver = new EventBus(broker.url, 'receiver', testLogger);
     await receiver.subscribe(
       {
-        'catalog.film.published': async ({ id, data, occurredAt }) => {
-          received.push({ id, slug: data.slug, occurredAt });
+        'catalog.film.published': async ({ id, data }) => {
+          received.push({ id, slug: data.slug });
         },
       },
       { prefetch: 1 },
@@ -128,15 +128,6 @@ describe('outbox', () => {
     await relay().publishBatch();
     expect(await pending()).toBe(0);
     await eventually(async () => expect(received.map((event) => event.slug)).toEqual(slugs));
-  });
-
-  it('says when it happened to the microsecond', async () => {
-    await handle.db.execute(sql`INSERT INTO outbox ("type", data, occurred_at)
-      VALUES ('catalog.film.published', '{"slug":"sintel"}', '2026-12-18 20:00:00.000123+02')`);
-    await relay().publishBatch();
-    await eventually(async () =>
-      expect(received).toMatchObject([{ occurredAt: '2026-12-18T18:00:00.000123Z' }]),
-    );
   });
 
   it('keeps an event while the broker is down, and sends it after the lease runs out', async () => {

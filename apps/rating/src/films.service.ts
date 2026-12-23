@@ -34,8 +34,7 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
 
   async onModuleInit(): Promise<void> {
     await this.bus.subscribe({
-      'catalog.film.published': ({ data, occurredAt }) =>
-        this.learn(data.filmId, data.releaseAt ?? null, occurredAt),
+      'catalog.film.published': ({ data }) => this.learn(data.filmId, data.releaseAt, data.version),
     });
   }
 
@@ -59,7 +58,16 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
 
   /** Read every time: another instance may have been the one that heard about a new date. */
   private async find(filmId: string): Promise<KnownFilm> {
-    return (await this.known(filmId)) ?? (await this.ask(filmId));
+    const known = await this.known(filmId);
+    if (known) return known;
+    const { films } = await this.catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
+    for (const { releaseAt, releaseVersion } of films) {
+      await this.learn(filmId, releaseAt, releaseVersion);
+    }
+    // An announcement can have come in the meantime, also when the answer was "no such film".
+    const told = await this.known(filmId);
+    if (!told) throw notFound('film_not_found');
+    return told;
   }
 
   private async known(filmId: string): Promise<KnownFilm | undefined> {
@@ -70,28 +78,16 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
     return film;
   }
 
-  private async ask(filmId: string): Promise<KnownFilm> {
-    const answer = await this.catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
-    const [film] = answer.films;
-    if (film) {
-      const releaseAt = film.releaseAt ?? null;
-      await this.db.insert(films).values({ filmId, releaseAt }).onConflictDoNothing();
-    }
-    // An announcement that came in the meantime knows better, also when the answer was "no".
-    const known = await this.known(filmId);
-    if (!known) throw notFound('film_not_found');
-    return known;
-  }
-
-  /** Announcements can come twice or out of order: only a newer one replaces what we know. */
-  private async learn(filmId: string, releaseAt: Date | null, announcedAt: string): Promise<void> {
+  /** From an announcement or from an answer: only what is newer replaces what we know. */
+  private async learn(filmId: string, releaseAt: Date | undefined, version: number): Promise<void> {
+    const film = { releaseAt: releaseAt ?? null, version };
     await this.db
       .insert(films)
-      .values({ filmId, releaseAt, announcedAt })
+      .values({ filmId, ...film })
       .onConflictDoUpdate({
         target: films.filmId,
-        set: { releaseAt, announcedAt },
-        setWhere: lt(films.announcedAt, announcedAt),
+        set: film,
+        setWhere: lt(films.version, version),
       });
   }
 }
