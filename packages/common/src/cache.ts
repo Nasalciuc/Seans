@@ -3,8 +3,8 @@ import type { Logger } from './logger.js';
 import { cacheRequests } from './metrics.js';
 
 /**
- * A value after a trip through JSON: dates come back as text, and gaps in a list as null. Big
- * integers cannot go: the first load that has one fails, and says so.
+ * A value after a trip through JSON. Dates come back as text, gaps in a list as null, and keys
+ * without a value not at all. Big integers cannot go: the first load that has one fails.
  */
 export type Stored<T> = T extends bigint
   ? never
@@ -13,8 +13,12 @@ export type Stored<T> = T extends bigint
     : T extends (infer Item)[]
       ? Stored<Item extends undefined ? null : Item>[]
       : T extends object
-        ? { [K in keyof T]: Stored<T[K]> }
+        ? StoredObject<T>
         : T;
+
+type StoredObject<T> = { [K in keyof T as undefined extends T[K] ? never : K]: Stored<T[K]> } & {
+  [K in keyof T as undefined extends T[K] ? K : never]?: Stored<T[K]>;
+};
 
 interface Entry<T> {
   value: Stored<T>;
@@ -22,6 +26,12 @@ interface Entry<T> {
   freshUntil: number;
   /** The mark that was in place when the value started to load. */
   mark: string;
+}
+
+/** What a load needs to know about its beginning, to keep its value at the end. */
+interface Start {
+  mark: string;
+  at: number;
 }
 
 export interface CachePolicy {
@@ -74,14 +84,14 @@ export class ReadThroughCache {
     policy: CachePolicy,
     load: () => Promise<T>,
   ): Promise<Stored<T>> {
-    const { entry, mark } = await this.read<T>(key, policy.group ?? key);
-    if (!entry) return this.loadOnce(key, mark, policy, load);
+    const { entry, start } = await this.read<T>(key, policy.group ?? key);
+    if (!entry) return this.loadOnce(key, start, policy, load);
     if (entry.freshUntil > Date.now()) {
       cacheRequests.inc({ cache: this.name, result: 'hit' });
       return entry.value;
     }
     cacheRequests.inc({ cache: this.name, result: 'stale' });
-    void this.refresh(key, mark, policy, load);
+    void this.refresh(key, start, policy, load);
     return entry.value;
   }
 
@@ -95,41 +105,42 @@ export class ReadThroughCache {
     });
   }
 
-  /** The mark is null when Redis does not answer: then nothing is written either. */
+  /** Without a start when Redis does not answer: then nothing is written either. */
   private async read<T>(
     key: string,
     group: string,
-  ): Promise<{ entry: Entry<T> | null; mark: string | null }> {
+  ): Promise<{ entry: Entry<T> | null; start: Start | null }> {
+    const at = Date.now();
     try {
       const [raw, mark] = await this.redis.mget(key, markKey(group));
+      const start = { mark: mark ?? '', at };
       const entry = raw ? (JSON.parse(raw) as Entry<T>) : null;
-      const current = mark ?? '';
-      if (entry?.mark === current) return { entry, mark: current };
+      if (entry?.mark === start.mark) return { entry, start };
       cacheRequests.inc({ cache: this.name, result: 'miss' });
-      return { entry: null, mark: current };
+      return { entry: null, start };
     } catch {
       cacheRequests.inc({ cache: this.name, result: 'error' });
-      return { entry: null, mark: null };
+      return { entry: null, start: null };
     }
   }
 
   /** Concurrent misses in this process share one load, unless something was forgotten between them. */
   private loadOnce<T>(
     key: string,
-    mark: string | null,
+    start: Start | null,
     policy: CachePolicy,
     load: () => Promise<T>,
   ): Promise<Stored<T>> {
-    const id = `${mark} ${key}`;
+    const id = `${start?.mark} ${key}`;
     const pending = this.loading.get(id) as Promise<Stored<T>> | undefined;
     if (pending) return pending;
-    const startedAt = Date.now();
     const promise = load()
       .then(async (loaded) => {
         // Through JSON at once: the first answer looks exactly like the ones from the cache.
         const value = JSON.parse(JSON.stringify(loaded)) as Stored<T>;
-        const isInTime = Date.now() - startedAt < LONGEST_LOAD_MS;
-        if (mark !== null && isInTime) await this.write(key, { value, mark }, policy);
+        if (start && Date.now() - start.at < LONGEST_LOAD_MS) {
+          await this.write(key, { value, mark: start.mark }, policy);
+        }
         return value;
       })
       .finally(() => this.loading.delete(id));
@@ -140,13 +151,13 @@ export class ReadThroughCache {
   /** The lock is shared by all instances, so an expired key costs one query, not one per instance. */
   private async refresh<T>(
     key: string,
-    mark: string | null,
+    start: Start | null,
     policy: CachePolicy,
     load: () => Promise<T>,
   ) {
     try {
       const won = await this.redis.set(`lock:${key}`, '1', 'PX', LONGEST_LOAD_MS, 'NX');
-      if (won) await this.loadOnce(key, mark, policy, load);
+      if (won) await this.loadOnce(key, start, policy, load);
     } catch (error) {
       this.logger.warn({ err: error, key }, 'cache refresh failed');
     }

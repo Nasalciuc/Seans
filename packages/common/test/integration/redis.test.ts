@@ -157,8 +157,9 @@ describe('ReadThroughCache', () => {
     const fresh = await cache.get(key, policy, load);
     expect(fresh).toStrictEqual({ releaseAt: '1970-01-01T00:00:00.000Z', names: ['Ana', null] });
     expect(await cache.get(key, policy, load)).toStrictEqual(fresh);
-    expectTypeOf(fresh.releaseAt).toEqualTypeOf<string>();
-    expectTypeOf(fresh.names).toEqualTypeOf<(string | null)[]>();
+    // The type says the same, and that `year` may be missing.
+    expectTypeOf(fresh).toExtend<{ releaseAt: string; names: (string | null)[] }>();
+    expectTypeOf<{ releaseAt: string; names: (string | null)[] }>().toExtend<typeof fresh>();
   });
 
   it('reads from the source when Redis is down', async () => {
