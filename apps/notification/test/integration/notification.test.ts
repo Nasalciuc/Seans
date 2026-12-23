@@ -124,14 +124,15 @@ describe('notification', () => {
     const id = crypto.randomUUID();
     await db.query(
       `INSERT INTO deliveries (event_id, channel, template, claimed_until)
-       VALUES ($1, 'email', 'otp', now() + interval '500 milliseconds')`,
+       VALUES ($1, 'email', 'otp', now() + interval '1 minute')`,
       [id],
     );
     const retried = await finished('retried');
     const delivered = deliver(request(email, 'ro'), 1, id);
     await eventually(async () => expect(await finished('retried')).toBe(retried + 1));
     expect(await inboxOf(email)).toHaveLength(0);
-    // That instance never came back, so we send it.
+    // Its time is over and it never came back, so we send it.
+    await db.query('UPDATE deliveries SET claimed_until = now() WHERE event_id = $1', [id]);
     await delivered;
     expect(await inboxOf(email)).toHaveLength(1);
   });
