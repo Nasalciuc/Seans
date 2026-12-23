@@ -1,7 +1,13 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type { MyFilmState } from '../src/shared/api/types';
 import { keepMyFilm, mine, myFilmKey } from '../src/shared/lib/use-my-film';
+
+const page = { cookie: '' };
+vi.stubGlobal('document', page);
+beforeEach(() => {
+  page.cookie = 'seans_session=ana';
+});
 
 /** A page that shows what this person thinks of a film. The answers arrive when the test says so. */
 function openPage(server: MyFilmState) {
@@ -47,4 +53,12 @@ it('what was saved stays on the page even if nothing else can be read', async ()
   await again;
   expect(observer.getCurrentResult().isError).toBe(true);
   expect(shown()).toEqual({ inWatchlist: true });
+});
+
+it('nothing is kept of somebody who has left in the meantime', async () => {
+  const queries = new QueryClient();
+  const saving = keepMyFilm(queries, 'ana', 'f', { vote: 9 });
+  page.cookie = 'seans_session=ion';
+  await saving;
+  expect(queries.getQueryCache().getAll()).toEqual([]);
 });
