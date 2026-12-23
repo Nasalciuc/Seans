@@ -21,12 +21,13 @@ describe('gRPC client', () => {
   let client: ReturnType<typeof createGrpcClient<typeof UsersServiceService>>;
   let seen: grpc.Metadata;
   let failures: DomainError[] = [];
-  let calls = 0;
+  /** By when each call had to be answered. */
+  const deadlines: number[] = [];
 
   beforeAll(async () => {
     server.addService(UsersServiceService, {
       getMe: (call: grpc.ServerUnaryCall<unknown, unknown>, reply: grpc.sendUnaryData<unknown>) => {
-        calls += 1;
+        deadlines.push(Number(call.getDeadline()));
         seen = call.metadata;
         const failure = failures.shift();
         if (failure) return reply(toGrpcStatus(failure));
@@ -97,14 +98,25 @@ describe('gRPC client', () => {
 
   it('tries once more only when asked, and only if the service is unreachable', async () => {
     failures = [new DomainError('UNAVAILABLE', 'x')];
-    calls = 0;
+    deadlines.length = 0;
     await expect(client.getMe({}, { retry: true })).resolves.toBeDefined();
-    expect(calls).toBe(2);
+    expect(deadlines).toHaveLength(2);
 
     failures = [new DomainError('NOT_FOUND', 'x')];
-    calls = 0;
+    deadlines.length = 0;
     await expect(client.getMe({}, { retry: true })).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect(calls).toBe(1);
+    expect(deadlines).toHaveLength(1);
+  });
+
+  it('gives the second try only the time that is left', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    onTestFinished(() => void vi.restoreAllMocks());
+    failures = [new DomainError('UNAVAILABLE', 'x')];
+    deadlines.length = 0;
+    await client.getMe({}, { retry: true });
+    // The pause between them was 150 ms.
+    const [first, second] = deadlines;
+    expect(Number(second) - Number(first)).toBeLessThan(100);
   });
 });
 

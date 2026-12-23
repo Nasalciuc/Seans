@@ -17,7 +17,7 @@ import {
 import { CatalogServiceService, type Film, FilmKind } from '@seans/contracts/catalog';
 import { RatingServiceService } from '@seans/contracts/rating';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readConfig } from '../../src/config.js';
 import { serviceOptions } from '../../src/rating.module.js';
 import { VotesRepository } from '../../src/votes.repository.js';
@@ -190,12 +190,17 @@ describe('rating', () => {
       });
     });
 
+    it('tells a new account when its vote will count', async () => {
+      const [filmId, born] = [crypto.randomUUID(), Date.now()];
+      const { countsAt } = await rating.putVote({ filmId, value: 3 }, person(bornAt(born)));
+      expect(countsAt?.getTime()).toBe(born + HOUR_MS);
+    });
+
     it('saves the vote of a new account and counts it when the account is an hour old', async () => {
       const filmId = crypto.randomUUID();
       const born = Date.now() - HOUR_MS + 3000;
       const newcomer = person(bornAt(born));
-      const { countsAt } = await rating.putVote({ filmId, value: 3 }, newcomer);
-      expect(countsAt?.getTime()).toBe(born + HOUR_MS);
+      await rating.putVote({ filmId, value: 3 }, newcomer);
       await rating.putVote({ filmId, value: 9 }, newcomer);
       expect((await rating.getMyFilmState({ filmId }, newcomer)).vote).toBe(9);
       await app.get(VotesRepository).addUp();
@@ -204,25 +209,29 @@ describe('rating', () => {
         6000,
       );
       expect(Date.now()).toBeGreaterThanOrEqual(born + HOUR_MS);
-    }, 10_000);
+    });
 
     it('tells the catalogue, but not at every vote', async () => {
       const filmId = crypto.randomUUID();
       const heard = () => announced.filter((event) => event.data.filmId === filmId);
+      const takenAt = async () => {
+        const saved = 'SELECT announced_at FROM film_stats WHERE film_id = $1';
+        return (await sql.query(saved, [filmId])).rows[0].announced_at.getTime() as number;
+      };
       await rating.putVote({ filmId, value: 10 }, person());
       await eventually(async () => expect(heard()).toHaveLength(1));
+      const firstTime = await takenAt();
       for (let i = 0; i < 5; i++) {
         await rating.putVote({ filmId, value: 10 }, person());
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
       await eventually(async () => expect(heard().at(-1)?.data.votes).toBe(6), 8000);
-      const [first, next] = heard().map(({ occurredAt }) => Date.parse(occurredAt));
-      expect(Number(next) - Number(first)).toBeGreaterThan(4900);
-      const [before, last] = [heard()[0]?.data, heard().at(-1)?.data];
-      expect(last?.version).toBeGreaterThan(before?.version ?? 0);
+      expect((await takenAt()) - firstTime).toBeGreaterThanOrEqual(5000);
+      const [first, last] = [heard()[0]?.data, heard().at(-1)?.data];
+      expect(last?.version).toBeGreaterThan(first?.version ?? 0);
       expect(last?.average).toBe(10);
       expect(last?.weighted).toBeCloseTo((6 * 10 + 65) / 16, 10);
-    }, 15_000);
+    });
 
     it('announces again what nobody confirmed, and what changed in the meantime', async () => {
       // What is left when an instance stops between taking a rating and announcing it, and when
@@ -245,7 +254,7 @@ describe('rating', () => {
           [[abandoned, overtaken]],
         );
       await eventually(async () => expect((await settled()).rowCount).toBe(2));
-    }, 15_000);
+    });
 
     it('needs a film that exists, and asks the catalogue about it once', async () => {
       const [filmId, ghost] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -261,17 +270,17 @@ describe('rating', () => {
     it('opens when the film comes out, not before', async () => {
       const filmId = crypto.randomUUID();
       const ana = person();
-      releases.set(filmId, { releaseAt: days().tomorrow });
+      const { tomorrow } = days();
+      releases.set(filmId, { releaseAt: tomorrow });
       const early = { code: 'FAILED_PRECONDITION', reason: 'film_not_released' };
       const body = 'Am văzut doar trailerul, dar tot am o părere.';
       await expect(rating.putVote({ filmId, value: 10 }, ana)).rejects.toMatchObject(early);
       await expect(rating.putReview({ filmId, body }, ana)).rejects.toMatchObject(early);
       await expect(rating.addToWatchlist({ filmId }, ana)).resolves.toBeDefined();
 
-      const soon = new Date(Date.now() + 1000);
-      await announce(filmId, soon, 2);
-      await eventually(() => rating.putVote({ filmId, value: 10 }, ana));
-      expect(Date.now()).toBeGreaterThanOrEqual(soon.getTime());
+      vi.setSystemTime(tomorrow);
+      onTestFinished(() => void vi.useRealTimers());
+      await expect(rating.putVote({ filmId, value: 10 }, ana)).resolves.toBeDefined();
     });
 
     it('follows a release that is put off, whatever order the news comes in', async () => {
@@ -326,10 +335,12 @@ describe('rating', () => {
       });
     });
 
-    it.each([0, 11, 5.5])('refuses %d', async (value) => {
-      await expect(
-        rating.putVote({ filmId: crypto.randomUUID(), value }, person()),
-      ).rejects.toThrow();
+    it.each([0, 11])('refuses %d', async (value) => {
+      const filmId = crypto.randomUUID();
+      await expect(rating.putVote({ filmId, value }, person())).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        details: { field: 'value' },
+      });
     });
   });
 

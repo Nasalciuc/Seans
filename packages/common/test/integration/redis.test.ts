@@ -33,6 +33,15 @@ describe('RateLimiter', () => {
     expect(results.filter((r) => r.allowed)).toHaveLength(3);
   });
 
+  it('ends also when the window is not a whole number of milliseconds', async () => {
+    const limiter = new RateLimiter(redis, testLogger);
+    const once = { name: 'test', max: 1, windowSeconds: 60.0005 };
+    const who = uniqueName('ip');
+    await limiter.hit(once, who);
+    expect(await limiter.hit(once, who)).toMatchObject({ allowed: false });
+    expect(await redis.pttl(`rl:test:${who}`)).toBeGreaterThan(50_000);
+  });
+
   it('lets everyone pass when Redis is down', async () => {
     expect(await new RateLimiter(down, testLogger).hit(limit, 'x')).toEqual({ allowed: true });
   });

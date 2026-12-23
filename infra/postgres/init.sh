@@ -6,11 +6,16 @@
 # cannot even connect to the others.
 set -euo pipefail
 
-# The password comes from the secret the service itself uses. Without secrets (local
-# development), it is the name of the role.
+# The password comes from the secret the service itself uses, which is an address: there, special
+# characters look like %40. Without secrets (local development), it is the name of the role.
 password_of() {
-  local role=$1 secret=/run/secrets/$2
-  if [[ -r $secret ]]; then sed -E 's#^[^:]+://[^:]+:([^@]+)@.*$#\1#' "$secret"; else echo "$role"; fi
+  local role=$1 secret=/run/secrets/$2 encoded
+  if [[ ! -r $secret ]]; then
+    echo "$role"
+    return
+  fi
+  encoded=$(sed -E 's#^[^:]+://[^:]+:([^@]+)@.*$#\1#' "$secret")
+  printf '%b' "${encoded//%/\\x}"
 }
 
 for service in auth users notification catalog rating; do

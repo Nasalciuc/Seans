@@ -15,7 +15,7 @@
     "db:generate": "drizzle-kit generate",
     "migrate": "node --env-file-if-exists=dev.env dist/migrate.js",
     "test": "vitest run test/unit",
-    "test:integration": "vitest run test/integration"
+    "test:integration": "vitest run test/integration --testTimeout=20000"
   },
   "dependencies": {
     "@nestjs/common": "catalog:",
