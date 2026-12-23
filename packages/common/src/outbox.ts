@@ -36,9 +36,6 @@ export async function addToOutbox<T extends EventType>(
   await tx.insert(outbox).values({ type, data: encodeEvent(type, data) });
 }
 
-/** To the microsecond: the same film can be published twice in one millisecond. */
-const occurredAt = sql<string>`to_char(${outbox.occurredAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-
 const BATCH = 100;
 const LEASE_SECONDS = 30;
 const KEEP_DAYS = 14;
@@ -104,7 +101,7 @@ export class OutboxRelay {
             .for('update', { skipLocked: true }),
         ),
       )
-      .returning({ id: outbox.id, type: outbox.type, data: outbox.data, occurredAt });
+      .returning();
 
     leased.sort((a, b) => (a.id < b.id ? -1 : 1));
 

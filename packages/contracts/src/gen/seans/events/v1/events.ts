@@ -19,6 +19,7 @@ export interface FilmPublished {
   filmId: string;
   slug: string;
   releaseAt?: Date | undefined;
+  version: number;
 }
 
 export interface FilmRatingUpdated {
@@ -26,6 +27,7 @@ export interface FilmRatingUpdated {
   votes: number;
   average: number;
   weighted: number;
+  version: number;
 }
 
 function createBaseOtpRequested(): OtpRequested {
@@ -138,7 +140,7 @@ export const OtpRequested: MessageFns<OtpRequested> = {
 };
 
 function createBaseFilmPublished(): FilmPublished {
-  return { filmId: "", slug: "", releaseAt: undefined };
+  return { filmId: "", slug: "", releaseAt: undefined, version: 0 };
 }
 
 export const FilmPublished: MessageFns<FilmPublished> = {
@@ -151,6 +153,9 @@ export const FilmPublished: MessageFns<FilmPublished> = {
     }
     if (message.releaseAt !== undefined) {
       Timestamp.encode(toTimestamp(message.releaseAt), writer.uint32(26).fork()).join();
+    }
+    if (message.version !== 0) {
+      writer.uint32(32).int32(message.version);
     }
     return writer;
   },
@@ -192,6 +197,14 @@ export const FilmPublished: MessageFns<FilmPublished> = {
             message.releaseAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
             continue;
           }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.version = reader.int32();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -217,6 +230,7 @@ export const FilmPublished: MessageFns<FilmPublished> = {
         : isSet(object.release_at)
         ? fromJsonTimestamp(object.release_at)
         : undefined,
+      version: isSet(object.version) ? globalThis.Number(object.version) : 0,
     };
   },
 
@@ -231,12 +245,15 @@ export const FilmPublished: MessageFns<FilmPublished> = {
     if (message.releaseAt !== undefined) {
       obj.releaseAt = message.releaseAt.toISOString();
     }
+    if (message.version !== 0) {
+      obj.version = Math.round(message.version);
+    }
     return obj;
   },
 };
 
 function createBaseFilmRatingUpdated(): FilmRatingUpdated {
-  return { filmId: "", votes: 0, average: 0, weighted: 0 };
+  return { filmId: "", votes: 0, average: 0, weighted: 0, version: 0 };
 }
 
 export const FilmRatingUpdated: MessageFns<FilmRatingUpdated> = {
@@ -252,6 +269,9 @@ export const FilmRatingUpdated: MessageFns<FilmRatingUpdated> = {
     }
     if (message.weighted !== 0) {
       writer.uint32(33).double(message.weighted);
+    }
+    if (message.version !== 0) {
+      writer.uint32(40).int32(message.version);
     }
     return writer;
   },
@@ -301,6 +321,14 @@ export const FilmRatingUpdated: MessageFns<FilmRatingUpdated> = {
             message.weighted = reader.double();
             continue;
           }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.version = reader.int32();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -323,6 +351,7 @@ export const FilmRatingUpdated: MessageFns<FilmRatingUpdated> = {
       votes: isSet(object.votes) ? globalThis.Number(object.votes) : 0,
       average: isSet(object.average) ? globalThis.Number(object.average) : 0,
       weighted: isSet(object.weighted) ? globalThis.Number(object.weighted) : 0,
+      version: isSet(object.version) ? globalThis.Number(object.version) : 0,
     };
   },
 
@@ -339,6 +368,9 @@ export const FilmRatingUpdated: MessageFns<FilmRatingUpdated> = {
     }
     if (message.weighted !== 0) {
       obj.weighted = floatToJson(message.weighted);
+    }
+    if (message.version !== 0) {
+      obj.version = Math.round(message.version);
     }
     return obj;
   },

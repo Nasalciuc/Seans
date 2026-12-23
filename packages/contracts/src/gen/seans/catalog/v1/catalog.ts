@@ -190,6 +190,8 @@ export interface Film {
     | undefined;
   /** The film's licence lets anyone watch it here. */
   openLicence: boolean;
+  /** Of `release_at`, the same number that events carry: an answer can be older than an event. */
+  releaseVersion: number;
 }
 
 export interface Credit {
@@ -634,6 +636,7 @@ function createBaseFilm(): Film {
     posterUrl: undefined,
     art: undefined,
     openLicence: false,
+    releaseVersion: 0,
   };
 }
 
@@ -674,6 +677,9 @@ export const Film: MessageFns<Film> = {
     }
     if (message.openLicence !== false) {
       writer.uint32(96).bool(message.openLicence);
+    }
+    if (message.releaseVersion !== 0) {
+      writer.uint32(104).int32(message.releaseVersion);
     }
     return writer;
   },
@@ -787,6 +793,14 @@ export const Film: MessageFns<Film> = {
             message.openLicence = reader.bool();
             continue;
           }
+          case 13: {
+            if (tag !== 104) {
+              break;
+            }
+
+            message.releaseVersion = reader.int32();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -829,6 +843,11 @@ export const Film: MessageFns<Film> = {
         : isSet(object.open_licence)
         ? globalThis.Boolean(object.open_licence)
         : false,
+      releaseVersion: isSet(object.releaseVersion)
+        ? globalThis.Number(object.releaseVersion)
+        : isSet(object.release_version)
+        ? globalThis.Number(object.release_version)
+        : 0,
     };
   },
 
@@ -869,6 +888,9 @@ export const Film: MessageFns<Film> = {
     }
     if (message.openLicence !== false) {
       obj.openLicence = message.openLicence;
+    }
+    if (message.releaseVersion !== 0) {
+      obj.releaseVersion = Math.round(message.releaseVersion);
     }
     return obj;
   },
