@@ -69,6 +69,8 @@ message Film {
   optional PosterArt art = 11;
   // The film's licence lets anyone watch it here.
   bool open_licence = 12;
+  // Of `release_at`, the same number that events carry: an answer can be older than an event.
+  int32 release_version = 13;
 }
 
 message Credit {

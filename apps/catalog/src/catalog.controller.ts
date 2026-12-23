@@ -184,6 +184,7 @@ const toFilm = (film: FilmCard): Film => ({
   genres: film.genres.map((genre) => ({ ...genre, filmCount: 0 })),
   rating: { votes: film.votes, average: film.ratingAverage, weighted: film.ratingWeighted },
   releaseAt: film.releaseAt ?? undefined,
+  releaseVersion: film.releaseVersion,
   posterUrl: film.posterUrl ?? undefined,
   art: film.art ?? undefined,
   openLicence: film.openLicence,

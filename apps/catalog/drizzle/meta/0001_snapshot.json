@@ -1,5 +1,5 @@
 {
-  "id": "0782fdf0-9202-4081-9c63-f3127a24e746",
+  "id": "bc4b547f-afb5-4ddb-92bd-ec686ff32fde",
   "prevId": "08eefc79-5bfa-4fa2-ac73-4c30421eab33",
   "version": "7",
   "dialect": "postgresql",
@@ -338,6 +338,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "release_version": {
+          "name": "release_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "votes": {
           "name": "votes",
           "type": "integer",
@@ -359,12 +366,12 @@
           "notNull": true,
           "default": 0
         },
-        "rated_at": {
-          "name": "rated_at",
-          "type": "timestamp with time zone",
+        "rating_version": {
+          "name": "rating_version",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": "'epoch'"
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -546,7 +553,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         },
         "locked_until": {
           "name": "locked_until",

@@ -1,5 +1,5 @@
 {
-  "id": "e537ae24-31b5-4880-9672-bf85fd1773bd",
+  "id": "ae091fc4-9e0b-4ec1-a969-5242f1d83b68",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -32,11 +32,19 @@
           "primaryKey": false,
           "notNull": true
         },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
+        "version": {
+          "name": "version",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 1
+        },
+        "announced_version": {
+          "name": "announced_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "announced_at": {
           "name": "announced_at",
@@ -51,19 +59,50 @@
           "name": "film_stats_to_announce",
           "columns": [
             {
-              "expression": "changed_at",
+              "expression": "announced_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"film_stats\".\"changed_at\" > \"film_stats\".\"announced_at\"",
+          "where": "\"film_stats\".\"version\" > \"film_stats\".\"announced_version\"",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.films": {
+      "name": "films",
+      "schema": "",
+      "columns": {
+        "film_id": {
+          "name": "film_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "release_at": {
+          "name": "release_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
