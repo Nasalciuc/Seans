@@ -1,0 +1,41 @@
+{
+  "name": "@seans/auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist",
+    "drizzle"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "dev": "tsc -p tsconfig.json && concurrently -k -r \"tsc -p tsconfig.json --watch --preserveWatchOutput\" \"node --watch --enable-source-maps --env-file=dev.env dist/main.js\"",
+    "start": "node --enable-source-maps dist/main.js",
+    "db:generate": "drizzle-kit generate",
+    "migrate": "node --env-file-if-exists=dev.env dist/migrate.js",
+    "test:integration": "vitest run test/integration"
+  },
+  "dependencies": {
+    "@nestjs/common": "catalog:",
+    "@nestjs/core": "catalog:",
+    "@nestjs/microservices": "catalog:",
+    "@nestjs/platform-fastify": "catalog:",
+    "@seans/common": "workspace:*",
+    "@seans/contracts": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "fastify": "catalog:",
+    "reflect-metadata": "catalog:",
+    "rxjs": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "concurrently": "catalog:",
+    "drizzle-kit": "catalog:",
+    "pg": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

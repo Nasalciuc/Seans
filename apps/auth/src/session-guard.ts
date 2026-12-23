@@ -1,0 +1,75 @@
+import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import type { Database } from '@seans/common/db';
+import { InjectDb, InjectLogger, InjectRedisState } from '@seans/common/infra';
+import type { Logger } from '@seans/common/logger';
+import { Periodic } from '@seans/common/periodic';
+import type { Redis } from '@seans/common/redis';
+import { and, gt } from 'drizzle-orm';
+import { sessions } from './schema.js';
+
+/** Set by hand before a release, with an expiry, so nobody can forget it on. */
+export const SUSPEND_ROTATION_KEY = 'lever:auth:suspend-rotation';
+
+const POLL_MS = 5000;
+/** Read a little further back every time: clocks and commits are not exact. */
+const OVERLAP_MS = 60_000;
+
+/**
+ * What a refresh must know without asking anyone: which sessions are closed, and whether
+ * tokens may be rotated right now. Both are kept in memory and read again every 5 seconds.
+ * If the database is down, the last known answer stays valid and refresh keeps working.
+ */
+@Injectable()
+export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
+  private readonly closed = new Map<string, number>();
+  private readSince = new Date(0);
+  private suspended = false;
+  private readonly job: Periodic;
+
+  constructor(
+    @InjectDb() private readonly db: Database,
+    @InjectRedisState() private readonly redis: Redis,
+    @InjectLogger() logger: Logger,
+  ) {
+    this.job = new Periodic('session-guard', POLL_MS, () => this.poll(), logger);
+  }
+
+  /** The first read must succeed: an empty list would reopen every closed session. */
+  async onModuleInit(): Promise<void> {
+    await this.poll();
+    this.job.start();
+  }
+
+  onApplicationShutdown(): Promise<void> {
+    return this.job.stop();
+  }
+
+  isClosed(sessionId: string): boolean {
+    return this.closed.has(sessionId);
+  }
+
+  /** This instance knows at once; the others find out at their next read. */
+  markClosed(sessionId: string, expiresAt: Date): void {
+    this.closed.set(sessionId, expiresAt.getTime());
+  }
+
+  get rotationSuspended(): boolean {
+    return this.suspended;
+  }
+
+  async poll(): Promise<void> {
+    const startedAt = Date.now();
+    const rows = await this.db
+      .select({ id: sessions.id, expiresAt: sessions.expiresAt })
+      .from(sessions)
+      .where(and(gt(sessions.revokedAt, this.readSince), gt(sessions.expiresAt, new Date())));
+    for (const row of rows) this.closed.set(row.id, row.expiresAt.getTime());
+    this.readSince = new Date(startedAt - OVERLAP_MS);
+    for (const [id, expiresAt] of this.closed) if (expiresAt < startedAt) this.closed.delete(id);
+
+    this.suspended = await this.redis
+      .exists(SUSPEND_ROTATION_KEY)
+      .then((found) => found === 1)
+      .catch(() => this.suspended);
+  }
+}
