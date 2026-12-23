@@ -149,17 +149,18 @@ describe('ReadThroughCache', () => {
   });
 
   it('gives the same shape the first time and from the cache', async () => {
-    const load = async () => ({
-      releaseAt: new Date(0),
-      year: undefined,
-      names: ['Ana', undefined],
-    });
+    const names = ['Ana', undefined] as const;
+    const load = async () => ({ releaseAt: new Date(0), year: undefined, names });
     const fresh = await cache.get(key, policy, load);
     expect(fresh).toStrictEqual({ releaseAt: '1970-01-01T00:00:00.000Z', names: ['Ana', null] });
     expect(await cache.get(key, policy, load)).toStrictEqual(fresh);
     // The type says the same, and that `year` may be missing.
-    expectTypeOf(fresh).toExtend<{ releaseAt: string; names: (string | null)[] }>();
-    expectTypeOf<{ releaseAt: string; names: (string | null)[] }>().toExtend<typeof fresh>();
+    interface Expected {
+      releaseAt: string;
+      names: ('Ana' | null)[];
+    }
+    expectTypeOf(fresh).toExtend<Expected>();
+    expectTypeOf<Expected>().toExtend<typeof fresh>();
   });
 
   it('reads from the source when Redis is down', async () => {
