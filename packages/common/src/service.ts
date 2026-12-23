@@ -20,25 +20,41 @@ export interface ServiceOptions {
 
 /** Builds the service and starts listening. Tests stop here. */
 export async function createService(options: ServiceOptions): Promise<INestApplicationContext> {
-  const { module, logger, grpc, http } = options;
-  const nestOptions = { logger: new NestLogger(logger) };
+  const { app, listen } = await build(options);
+  try {
+    await listen();
+    return app;
+  } catch (error) {
+    // Something did start, and it would hold its port and its connections forever.
+    await app.close().catch((err) => options.logger.error({ err }, 'could not close either'));
+    throw error;
+  }
+}
+
+async function build({ module, logger, grpc, http }: ServiceOptions): Promise<{
+  app: INestApplicationContext;
+  listen: () => Promise<unknown>;
+}> {
+  const nestOptions = { logger: new NestLogger(logger), abortOnError: false };
 
   if (http) {
     const adapter = createFastifyAdapter(http.trustedProxies);
     const app = await NestFactory.create<NestFastifyApplication>(module, adapter, nestOptions);
-    await configureHttp(app, logger);
-    http.configure?.(app);
-    if (grpc) app.connectMicroservice(grpc);
-    await app.startAllMicroservices();
-    await app.listen(http.port, '0.0.0.0');
-    return app;
+    const listen = async () => {
+      await configureHttp(app, logger);
+      http.configure?.(app);
+      if (grpc) app.connectMicroservice(grpc);
+      await app.startAllMicroservices();
+      await app.listen(http.port, '0.0.0.0');
+    };
+    return { app, listen };
   }
   if (grpc) {
     const app = await NestFactory.createMicroservice(module, { ...grpc, ...nestOptions });
-    await app.listen();
-    return app;
+    return { app, listen: () => app.listen() };
   }
-  return NestFactory.createApplicationContext(module, nestOptions);
+  const app = await NestFactory.createApplicationContext(module, nestOptions);
+  return { app, listen: async () => {} };
 }
 
 /** How long a stopping instance keeps answering, so that nobody still sends it work. */
@@ -54,14 +70,17 @@ export async function runService(
 ): Promise<void> {
   const { name, opsPort, logger } = options;
   let state: 'starting' | 'running' | 'stopping' = 'starting';
-  const ops = startOpsServer({ port: opsPort, isReady: () => state === 'running', logger });
 
-  process.on('unhandledRejection', (err) => {
-    logger.fatal({ err }, 'unhandled rejection');
+  const die = (reason: string) => (err: unknown) => {
+    logger.fatal({ err }, reason);
     process.exit(1);
-  });
+  };
+  process.on('unhandledRejection', die('unhandled rejection'));
 
-  const app = await createService(options);
+  const cannotStart = die(`${name} cannot start`);
+  const isReady = () => state === 'running';
+  const ops = await startOpsServer({ port: opsPort, isReady, logger }).catch(cannotStart);
+  const app = await createService(options).catch(cannotStart);
   state = 'running';
   logger.info({ http: options.http?.port, ops: opsPort }, `${name} started`);
 
