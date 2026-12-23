@@ -1,5 +1,14 @@
 import type { Page } from '@playwright/test';
-import { codeFrom, expect, login, newEmail, test, votesFor } from '../support';
+import {
+  codeFrom,
+  expect,
+  expectProblem,
+  login,
+  newEmail,
+  test,
+  votesFor,
+  watch,
+} from '../support';
 
 test('a vote given before logging in is kept, saved and shown in the rating', async ({ page }) => {
   await page.goto('/ro/film/coffee-run');
@@ -47,8 +56,7 @@ test('a vote survives a lost connection', async ({ page, context, problems }) =>
   await sent;
   await page.reload();
   await expect(page.getByRole('radio', { name: /^7,/ })).toBeChecked();
-  // The browser reports the failed request itself: that is the one error expected here.
-  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('ERR_INTERNET')));
+  await expectProblem(problems, /ERR_INTERNET_DISCONNECTED .*\/vote$/);
 });
 
 test('a vote in one tab shows in the other, and the later one stays', async ({ page, context }) => {
@@ -130,6 +138,46 @@ test('the list of films to see', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
 });
 
+test('in two tabs, the last press about the list is the one that counts', async ({
+  page,
+  context,
+}) => {
+  const add = (tab: Page) => tab.getByRole('button', { name: 'Vreau să văd' });
+  const listed = (tab: Page) => tab.getByRole('button', { name: 'E pe lista ta' });
+  const answers: string[] = [];
+  context.on('response', (response) => {
+    if (/\/me\/watchlist\/./.test(response.url())) answers.push(response.request().method());
+  });
+  await page.goto('/ro/intra?dupa=/ro/film/trei-ierni');
+  await login(page);
+  const other = await context.newPage();
+  const known = other.waitForResponse(/\/me\/films\//);
+  await other.goto('/ro/film/spring');
+  await known;
+  await add(page).click();
+  await expect.poll(() => answers).toEqual(['PUT']);
+  await page.goto('/ro/film/spring');
+  await add(page).click();
+  await expect.poll(() => answers).toEqual(['PUT', 'PUT']);
+
+  // The first removal takes a while, so the second waits for it, and the other tab for both.
+  await page.goto('/ro/lista');
+  await page.route(
+    '**/me/watchlist/*',
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Scoate din listă: Trei ierni' }).click();
+  await page.getByRole('button', { name: 'Scoate din listă: Primăvara' }).click();
+  await add(other).click();
+  await expect.poll(() => answers.slice(2)).toEqual(['DELETE', 'DELETE', 'PUT']);
+  await other.reload();
+  await expect(listed(other)).toBeVisible();
+});
+
 test('the next person at the same computer starts from nothing', async ({ page }) => {
   // Without a reload in between: what the first one left in memory is what matters here.
   const openTheBestFilm = async () => {
@@ -180,11 +228,11 @@ test('when the server refuses, the page says so and shows what is true', async (
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
   await expect(page.getByText('Nu a mers.')).toBeVisible();
   await expect(page.getByText('Intri cu')).toBeVisible();
-  // The browser reports the two refusals itself.
-  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('status of 503')));
+  await expectProblem(problems, /status of 503 .*\/me\/watchlist\/[\w-]+$/);
+  await expectProblem(problems, /status of 503 .*\/auth\/refresh$/);
 });
 
-test('name, devices and leaving', async ({ page, browser }) => {
+test('name, devices and leaving', async ({ page, browser, problems }) => {
   const email = newEmail();
   await page.goto('/ro/intra?dupa=/ro/cont');
   await login(page, email);
@@ -197,11 +245,13 @@ test('name, devices and leaving', async ({ page, browser }) => {
   // A second device: another browser, the same person. It waits a minute for its own code,
   // unless it asks from another address, so the limit is met here on purpose.
   const second = await browser.newContext();
+  watch(second, problems);
   const other = await second.newPage();
   await other.goto('/ro/intra');
   await other.getByLabel('Adresa de email').fill(email);
   await other.getByRole('button', { name: 'Trimite codul' }).click();
   await expect(other.getByText('Ți-am trimis deja un cod.')).toBeVisible();
+  await expectProblem(problems, /status of 429 .*\/auth\/otp$/);
   await second.close();
 
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
@@ -223,5 +273,5 @@ test('a wrong code says how many tries are left', async ({ page, problems }) => 
   const wrong = (await codeFrom(email)) === '000000' ? '111111' : '000000';
   await page.getByLabel('Codul din email').fill(wrong);
   await expect(page.getByText('Mai ai 4 încercări.')).toBeVisible();
-  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('status of 400')));
+  await expectProblem(problems, /status of 400 .*\/auth\/verify$/);
 });

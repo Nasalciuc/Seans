@@ -1,19 +1,25 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
 
 const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8025';
 
+/** Writes down what goes wrong in every page of a browser: exceptions, and errors in the console. */
+export function watch(context: BrowserContext, problems: string[]): void {
+  context.on('weberror', (event) => problems.push(`exception: ${event.error().message}`));
+  context.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    problems.push(`${message.text()} ${message.location().url}`);
+  });
+}
+
 /**
- * Every page is watched while it is used: an error in the console, a script stopped by the
- * content policy or an exception fails the test, even if the screen looks right.
+ * Every page is watched while it is used: a failed request, a script stopped by the content
+ * policy or an exception fails the test, even if the screen looks right.
  */
 export const test = base.extend<{ problems: string[] }>({
   problems: [
-    async ({ page }, use) => {
+    async ({ context }, use) => {
       const problems: string[] = [];
-      page.on('pageerror', (error) => problems.push(error.message));
-      page.on('console', (message) => {
-        if (message.type() === 'error') problems.push(message.text());
-      });
+      watch(context, problems);
       await use(problems);
       expect(problems).toEqual([]);
     },
@@ -21,6 +27,13 @@ export const test = base.extend<{ problems: string[] }>({
   ],
 });
 export { expect };
+
+/** Something the test itself has caused. It has to be there, and only it is forgiven. */
+export async function expectProblem(problems: string[], expected: RegExp): Promise<void> {
+  await expect.poll(() => problems.some((problem) => expected.test(problem))).toBe(true);
+  const others = problems.filter((problem) => !expected.test(problem));
+  problems.splice(0, problems.length, ...others);
+}
 
 export const newEmail = () =>
   `ana.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@seans.test`;

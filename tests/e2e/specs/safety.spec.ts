@@ -1,4 +1,4 @@
-import { expect, login, test } from '../support';
+import { expect, expectProblem, login, test } from '../support';
 
 test('a page is the same for a visitor and for someone logged in', async ({ page, request }) => {
   await page.goto('/ro/intra?dupa=/ro/film/spring');
@@ -23,10 +23,7 @@ test('a script that was not ours does not run', async ({ page, problems }) => {
     return 'broken' in window;
   });
   expect(ran).toBe(false);
-  const refused = () => problems.findIndex((p) => p.includes('Content Security Policy'));
-  await expect.poll(refused).toBeGreaterThanOrEqual(0);
-  // The one error that is expected. Any other stays, and fails the test.
-  problems.splice(refused(), 1);
+  await expectProblem(problems, /Content Security Policy/);
 });
 
 test('the refresh token is out of reach, and no token is stored', async ({ page, context }) => {
