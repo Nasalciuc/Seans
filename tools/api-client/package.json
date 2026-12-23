@@ -1,0 +1,14 @@
+{
+  "name": "@seans/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Generates the web client's types from the gateway's OpenAPI document. A package of its own because the generator still needs TypeScript 5.",
+  "scripts": {
+    "generate": "openapi-typescript ../../apps/gateway/openapi.json --output ../../apps/web/src/shared/api/schema.gen.ts --alphabetize"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.0"
+  }
+}

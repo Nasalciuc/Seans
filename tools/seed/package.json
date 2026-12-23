@@ -1,0 +1,22 @@
+{
+  "name": "@seans/seed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "start": "node src/main.ts",
+    "tmdb": "node src/tmdb.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@seans/common": "workspace:*",
+    "@seans/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}
