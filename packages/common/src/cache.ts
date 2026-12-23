@@ -95,7 +95,7 @@ export class ReadThroughCache {
     return entry.value;
   }
 
-  /** Keys or groups. */
+  /** Groups, and keys that are in none. */
   async forget(...names: string[]): Promise<void> {
     const mark = crypto.randomUUID();
     const change = this.redis.multi();

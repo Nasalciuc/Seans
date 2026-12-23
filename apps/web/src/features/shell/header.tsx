@@ -9,7 +9,7 @@ import { NavLink } from './nav-link';
 export function Header({ locale, t }: { locale: Locale; t: Messages }) {
   const { search } = t.client.header;
   return (
-    <header className="flex items-center gap-x-4 gap-y-3 py-5 md:gap-x-6">
+    <header className="flex items-center gap-x-4 gap-y-3 py-5 menu:gap-x-6">
       <Link
         href={`/${locale}`}
         className="flex items-baseline gap-1 font-display text-xl font-extrabold tracking-[-0.03em]"
@@ -18,7 +18,7 @@ export function Header({ locale, t }: { locale: Locale; t: Messages }) {
         <span aria-hidden="true" className="size-2.5 rounded-full bg-accent" />
       </Link>
 
-      <nav aria-label={t.nav.main} className="hidden gap-1 md:flex">
+      <nav aria-label={t.nav.main} className="hidden gap-1 menu:flex">
         <NavLink href={`/${locale}`} exact>
           {t.nav.programme}
         </NavLink>
@@ -27,7 +27,7 @@ export function Header({ locale, t }: { locale: Locale; t: Messages }) {
       </nav>
 
       {/* On a phone the icons, not the space around them, end where the text ends. */}
-      <div className="-mr-3 ml-auto flex items-center gap-1 md:mr-0 md:gap-2">
+      <div className="-mr-3 ml-auto flex items-center gap-1 menu:mr-0 menu:gap-2">
         {/* A plain form: it finds films even before the scripts arrive. */}
         <search className="hidden lg:block">
           <form action={`/${locale}/cauta`}>
@@ -55,7 +55,7 @@ export function Header({ locale, t }: { locale: Locale; t: Messages }) {
         <Lights />
         <LanguageLink />
         {/* On a phone it is in the bar at the bottom. */}
-        <div className="hidden md:block">
+        <div className="hidden menu:block">
           <AccountLink />
         </div>
       </div>

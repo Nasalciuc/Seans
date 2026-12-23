@@ -44,6 +44,8 @@ async function build({ module, logger, grpc, http }: ServiceOptions): Promise<{
       await configureHttp(app, logger);
       http.configure?.(app);
       if (grpc) app.connectMicroservice(grpc);
+      // Or gRPC would take calls while `onModuleInit` still prepares what they need.
+      await app.init();
       await app.startAllMicroservices();
       await app.listen(http.port, '0.0.0.0');
     };

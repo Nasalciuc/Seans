@@ -33,9 +33,9 @@ export function createLogger(
     hooks: {
       // An entry without words of its own would borrow those of the error, as they are.
       logMethod(this: pino.Logger, args: Parameters<LogFn>, write: LogFn) {
-        const [entry, ...words] = args as [unknown, ...unknown[]];
-        const isSilent = typeof entry === 'object' && words.length === 0;
-        write.apply(this, isSilent ? ([entry, ''] as unknown as Parameters<LogFn>) : args);
+        const [entry, message = '', ...values] = args as [unknown, ...unknown[]];
+        const hasEntry = typeof entry === 'object';
+        write.apply(this, (hasEntry ? [entry, message, ...values] : args) as Parameters<LogFn>);
       },
     },
     mixin: () => ({ ...currentContext() }),

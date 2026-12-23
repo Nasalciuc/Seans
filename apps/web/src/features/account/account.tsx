@@ -118,6 +118,8 @@ function Name({ me }: { me: Me }) {
       setTyped((latest) => (latest === sent ? null : latest));
     },
   });
+  // About the name that was sent. With another one in the field, it says nothing any more.
+  const problem = save.variables === name ? save.error : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.mutate(name);
@@ -137,7 +139,7 @@ function Name({ me }: { me: Me }) {
           maxLength={40}
           autoComplete="nickname"
           onChange={(event) => setTyped(event.target.value)}
-          aria-invalid={save.isError}
+          aria-invalid={problem !== null}
           aria-describedby="nume-ajutor nume-stare"
           className={`${field} flex-[1_1_16rem]`}
         />
@@ -150,7 +152,7 @@ function Name({ me }: { me: Me }) {
         </button>
       </div>
       <p id="nume-stare" aria-live="polite" className="min-h-6 text-sm">
-        {save.isError && errorText(save.error, t, locale)}
+        {problem && errorText(problem, t, locale)}
         {save.isSuccess && name === me.displayName && t.account.savedName}
       </p>
     </form>

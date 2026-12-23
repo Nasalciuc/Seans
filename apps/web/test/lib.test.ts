@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messagesFor } from '../src/i18n';
 import { alone } from '../src/shared/lib/alone';
 import { backoff } from '../src/shared/lib/backoff';
+import { deviceName } from '../src/shared/lib/device';
 import { fill, formatDuration, formatRating, plural } from '../src/shared/lib/text';
 import { addDays, dayOf, formatTime, startOfDay } from '../src/shared/lib/time';
+import { widestWord } from '../src/shared/ui/title-width';
 
 describe('plurals', () => {
   const { votes } = messagesFor('ro').client;
@@ -66,6 +68,27 @@ describe('text', () => {
         expect(gaps(russian.get(key) ?? ''), key).toBe(gaps(text));
     }
   });
+});
+
+describe('names of devices', () => {
+  const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15';
+  it.each([
+    [`${iPhone} (KHTML, like Gecko) CriOS/158.0.0.0 Mobile/15E148 Safari/604.1`, 'Chrome, iPhone'],
+    [`${iPhone} (KHTML, like Gecko) FxiOS/161.0 Mobile/15E148 Safari/605.1.15`, 'Firefox, iPhone'],
+    [`${iPhone} (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1`, 'Safari, iPhone'],
+    [
+      'Mozilla/5.0 (Linux; Android 10; K) Chrome/158.0.0.0 Safari/537.36 EdgA/158.0',
+      'Edge, Android',
+    ],
+    ['curl/8.5.0', null],
+  ])('%s', (userAgent, name) => expect(deviceName(userAgent)).toBe(name));
+});
+
+describe('the width of a title', () => {
+  it('is that of its longest word', () =>
+    expect(widestWord('Trei ierni')).toBe(widestWord('ierni')));
+  it('counts words that must stay together as one', () =>
+    expect(widestWord('Любовь\u00a0и\u00a0голуби')).toBeGreaterThan(2 * widestWord('Любовь')));
 });
 
 describe('backoff', () => {

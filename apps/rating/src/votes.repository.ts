@@ -32,9 +32,10 @@ export class VotesRepository {
    * Saves the vote and what it changed, in one statement. `old` and `new` are the row before
    * and after, so two clicks at the same moment cannot both believe they are the first vote.
    *
-   * Returns when the vote starts to count.
+   * Returns when the vote starts to count, if it does not count already.
    */
-  async put(accountId: string, filmId: string, value: number): Promise<Date> {
+  async put(accountId: string, filmId: string, value: number): Promise<Date | undefined> {
+    const newUntil = this.newUntil(accountId);
     const { rows } = await this.db.execute<{ counts_at: string }>(sql`
       WITH vote AS (
         INSERT INTO ${votes} (account_id, film_id, value) VALUES (${accountId}, ${filmId}, ${value})
@@ -47,8 +48,8 @@ export class VotesRepository {
         FROM vote, LATERAL (VALUES (before, -1), (after, 1)) AS d (value, delta)
         WHERE before IS DISTINCT FROM after AND d.value IS NOT NULL
       )
-      SELECT ${this.countsAt(accountId)} AS counts_at`);
-    return new Date(rows[0]?.counts_at ?? Date.now());
+      SELECT ${newUntil} AS counts_at WHERE ${newUntil} > now()`);
+    return rows[0] && new Date(rows[0].counts_at);
   }
 
   async remove(accountId: string, filmId: string): Promise<void> {
@@ -62,12 +63,18 @@ export class VotesRepository {
   }
 
   /**
-   * An account id is a UUID v7, so it carries the moment the account was created. All changes
-   * made while the account is new become due at the same moment, in one piece.
+   * All changes made while the account is new become due at the same moment, in one piece. After
+   * that, each one at its own: not `now()`, the beginning of the statement, because it may have
+   * waited there for the vote it replaces, which would then be taken back before it is added.
    */
   private countsAt(accountId: string) {
+    return sql`greatest(clock_timestamp(), ${this.newUntil(accountId)})`;
+  }
+
+  /** An account id is a UUID v7, so it carries the moment the account was created. */
+  private newUntil(accountId: string) {
     const delay = this.config.NEW_ACCOUNT_DELAY_SECONDS;
-    return sql`greatest(now(), uuid_extract_timestamp(${accountId}::uuid) + make_interval(secs => ${delay}))`;
+    return sql`uuid_extract_timestamp(${accountId}::uuid) + make_interval(secs => ${delay})`;
   }
 
   /** Adds up what is due. One instance does it at a time; the others skip their turn. */

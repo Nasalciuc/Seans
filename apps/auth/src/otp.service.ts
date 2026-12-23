@@ -13,11 +13,12 @@ export const RESEND_AFTER_SECONDS = 60;
 const MAX_ATTEMPTS = 5;
 
 /**
- * The order matters: a flood from one address stops at the first limit and never uses up the
- * limit of the person whose email it was typing.
+ * The order matters: whoever types the email of somebody else stops at the limits of their own
+ * address. However patient they are, half of the codes of that person are left.
  */
 const PER_IP: Limit = { name: 'otp_ip', max: 30, windowSeconds: 600 };
-const PER_IP_AND_EMAIL: Limit = { name: 'otp_resend', max: 1, windowSeconds: RESEND_AFTER_SECONDS };
+const RESEND: Limit = { name: 'otp_resend', max: 1, windowSeconds: RESEND_AFTER_SECONDS };
+const PER_IP_AND_EMAIL: Limit = { name: 'otp_ip_email', max: 5, windowSeconds: 3600 };
 const ALL: Limit = { name: 'otp_all', max: 600, windowSeconds: 60 };
 const PER_EMAIL: Limit = { name: 'otp_email', max: 10, windowSeconds: 3600 };
 
@@ -52,7 +53,8 @@ export class OtpService {
   async send(request: { email: string; locale: string; ip: string }): Promise<string> {
     const { email, locale, ip } = request;
     await this.enforce(PER_IP, ip, 'otp_too_many');
-    await this.enforce(PER_IP_AND_EMAIL, `${ip}|${email}`, 'otp_wait');
+    await this.enforce(RESEND, `${ip}|${email}`, 'otp_wait');
+    await this.enforce(PER_IP_AND_EMAIL, `${ip}|${email}`, 'otp_too_many');
     await this.enforce(ALL, 'all', 'otp_busy');
     await this.enforce(PER_EMAIL, email, 'otp_too_many');
 
