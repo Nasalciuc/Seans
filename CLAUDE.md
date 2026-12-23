@@ -11,7 +11,7 @@ pnpm start             # everything in Docker: http://localhost:8080, emails at 
 pnpm secrets           # once: keys and passwords for the next lines, in .secrets
 pnpm infra             # only databases, queue and mailbox: emails at :8026
 pnpm migrate && pnpm dev   # services and site from source: http://localhost:3000
-pnpm seed              # demo films, votes and reviews; safe to repeat
+pnpm seed              # demo films, votes and reviews; again on another day, it moves the premieres
 
 pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every commit
 pnpm test:integration  # needs `pnpm infra`

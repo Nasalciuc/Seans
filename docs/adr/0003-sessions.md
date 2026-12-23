@@ -22,5 +22,7 @@ disagree with the first.
 
 **What it costs.** Closing a session stops renewals after about five seconds, or as soon as the
 database answers again, because until then an instance knows only what it read last. Everything else
-stops within the 15 minutes of the last access token (five minutes for administrators). A copy
-of a token used within those 60 seconds goes unnoticed until the next rotation, a day later.
+stops within the 15 minutes of the last access token (five minutes for administrators).
+
+A copied token that is used within those 60 seconds is taken for another tab. It is noticed at a
+later rotation, a day or more after, unless the two happen to renew within the same minute again.
