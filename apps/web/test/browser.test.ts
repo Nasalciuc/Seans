@@ -8,7 +8,7 @@ const inPage = class extends Request {
 };
 const page = { cookie: '' };
 const calls: { path: string; token: string | null; body: string }[] = [];
-let answers: ((path: string) => Response)[] = [];
+let answers: (() => Response | Promise<Response>)[] = [];
 
 vi.stubGlobal('Request', inPage);
 vi.stubGlobal('document', page);
@@ -16,16 +16,22 @@ vi.stubGlobal('fetch', async (input: Request | string) => {
   const request = typeof input === 'string' ? new Request(input, { method: 'POST' }) : input;
   const { pathname } = new URL(request.url);
   if (pathname === '/auth/refresh') {
-    await renewal;
     const accessToken = `token-${++renewals}`;
+    await renewal;
     return Response.json({ accessToken, expiresAt: new Date(Date.now() + 900_000) });
   }
-  request.signal.throwIfAborted();
   const token = request.headers.get('authorization');
   calls.push({ path: pathname, token, body: await request.text() });
-  return answers.shift()?.(pathname) ?? Response.json({ countsAt: null });
+  const { signal } = request;
+  return Promise.race([
+    answers.shift()?.() ?? Response.json({ countsAt: null }),
+    new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+    }),
+  ]);
 });
 
+/** How many were asked for. */
 let renewals = 0;
 /** How long the login service takes. */
 let renewal = Promise.resolve();
@@ -41,8 +47,9 @@ beforeEach(async () => {
 });
 
 const refused = () => Response.json({ error: { code: 'login_required' } }, { status: 401 });
+/** Ana's. */
 const vote = () =>
-  api.personalApi.PUT('/api/v1/films/{id}/vote', {
+  api.personalApi('ana').PUT('/api/v1/films/{id}/vote', {
     params: { path: { id: 'f' } },
     body: { value: 9 },
   });
@@ -51,6 +58,13 @@ it('sends nothing for somebody who is not logged in', async () => {
   page.cookie = '';
   expect((await vote()).response.status).toBe(401);
   expect(calls).toEqual([]);
+});
+
+it('sends nothing in the name of whoever has come right after the press', async () => {
+  const pressed = vote();
+  page.cookie = 'seans_session=ion';
+  expect((await pressed).response.status).toBe(401);
+  expect([calls, renewals]).toEqual([[], 0]);
 });
 
 it('sends a refused request once more, whole, with a new token', async () => {
@@ -89,17 +103,31 @@ it('knows whose request it was, also when somebody else came while the token was
   expect(calls.map(({ token }) => token)).toEqual(['Bearer token-1']);
 });
 
-it('gives up after a while, on an answer and on a token', async () => {
-  const patience = new AbortController();
-  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(patience.signal);
+it('gives up after a while, on a token and on an answer', async () => {
   onTestFinished(() => void vi.restoreAllMocks());
-  renewal = new Promise(() => {});
-  const waiting = expect(vote()).rejects.toThrow('enough');
-  patience.abort(new Error('enough'));
-  await waiting;
+  const never = new Promise<never>(() => {});
+  const startLimit = () => {
+    const limit = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    return () => limit.abort(new Error('enough'));
+  };
+
+  let timeIsUp = startLimit();
+  renewal = never;
+  const forToken = expect(vote()).rejects.toThrow('enough');
+  await vi.waitFor(() => expect(renewals).toBe(1));
+  timeIsUp();
+  await forToken;
   expect(calls).toEqual([]);
 
   // Everybody has the same limit, also who asks for what is public.
+  timeIsUp = startLimit();
+  answers = [() => never];
   const params = { query: { locale: 'ro' as const } };
-  await expect(api.publicApi.GET('/api/v1/genres', { params })).rejects.toThrow('enough');
+  const forAnswer = expect(api.publicApi.GET('/api/v1/genres', { params })).rejects.toThrow(
+    'enough',
+  );
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  timeIsUp();
+  await forAnswer;
 });

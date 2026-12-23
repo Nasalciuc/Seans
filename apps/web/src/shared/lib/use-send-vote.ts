@@ -36,7 +36,7 @@ const send = (queries: QueryClient, filmId: string): Promise<Saved | null> =>
     if (!owner || !ballot) return null;
     const { vote } = ballot;
     try {
-      const countsAt = await put(filmId, vote);
+      const countsAt = await put(owner, filmId, vote);
       await keepMyFilm(queries, owner, filmId, { vote });
       settleVote(owner, ballot);
       return { owner, countsAt };
@@ -46,14 +46,15 @@ const send = (queries: QueryClient, filmId: string): Promise<Saved | null> =>
     }
   });
 
-async function put(filmId: string, vote: Vote): Promise<string | null> {
+async function put(owner: string, filmId: string, vote: Vote): Promise<string | null> {
+  const api = personalApi(owner);
   const request = { params: { path: { id: filmId } } };
   if (vote === null) {
-    await unwrap(personalApi.DELETE('/api/v1/films/{id}/vote', request));
+    await unwrap(api.DELETE('/api/v1/films/{id}/vote', request));
     return null;
   }
   const body = { value: vote };
-  return (await unwrap(personalApi.PUT('/api/v1/films/{id}/vote', { ...request, body }))).countsAt;
+  return (await unwrap(api.PUT('/api/v1/films/{id}/vote', { ...request, body }))).countsAt;
 }
 
 /** The only way a vote leaves this browser, whoever sends it: the film page or the outbox. */

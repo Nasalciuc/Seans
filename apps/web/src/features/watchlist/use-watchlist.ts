@@ -2,8 +2,7 @@
 
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { personalApi } from '@/shared/api/browser';
-import { ApiError, unwrap } from '@/shared/api/error';
-import { getAccount } from '@/shared/api/session';
+import { unwrap } from '@/shared/api/error';
 import type { Film } from '@/shared/api/types';
 import { alone } from '@/shared/lib/alone';
 import { keepMyFilm, mine, myFilmKey } from '@/shared/lib/use-my-film';
@@ -25,7 +24,7 @@ export function useWatchlist() {
     queryKey: mine(account, 'watchlist', locale),
     enabled: Boolean(account),
     queryFn: () =>
-      unwrap(personalApi.GET('/api/v1/me/watchlist', { params: { query: { locale } } })),
+      unwrap(personalApi(account).GET('/api/v1/me/watchlist', { params: { query: { locale } } })),
   });
 }
 
@@ -41,12 +40,11 @@ export function useToggleWatchlist() {
     // One at a time in all tabs, so the last press is also the last to arrive.
     mutationFn: ({ account, filmId, add }: Toggle) =>
       alone('watchlist', async () => {
-        // It may have waited behind another one, and the person may have left.
-        if (getAccount() !== account) throw new ApiError(401, 'login_required');
+        const api = personalApi(account);
         const request = { params: { path: { id: filmId } } };
         await (add
-          ? unwrap(personalApi.PUT('/api/v1/me/watchlist/{id}', request))
-          : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', request)));
+          ? unwrap(api.PUT('/api/v1/me/watchlist/{id}', request))
+          : unwrap(api.DELETE('/api/v1/me/watchlist/{id}', request)));
 
         await keepMyFilm(queries, account, filmId, { inWatchlist: add });
         const lists = { queryKey: mine(account, 'watchlist') };
