@@ -121,14 +121,14 @@ function Code({
   const verify = useMutation({
     mutationFn: (value: string) => {
       const body = { challengeId: challenge.id, code: value };
-      return logIn((signal) => unwrap(publicApi.POST('/api/v1/auth/verify', { body, signal })));
+      return logIn(() => unwrap(publicApi.POST('/api/v1/auth/verify', { body })));
     },
-    onError: () => {
-      setCode('');
-      input.current?.focus();
-    },
+    onError: () => setCode(''),
   });
-  useEffect(() => input.current?.focus(), []);
+  // Not while a code is being checked: the field is disabled then, and would not take it.
+  useEffect(() => {
+    if (!verify.isPending) input.current?.focus();
+  }, [verify.isPending]);
 
   const change = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, CODE_LENGTH);
@@ -177,12 +177,19 @@ function Code({
             className="absolute inset-0 size-full opacity-0"
           />
         </div>
-        <FieldProblem id="cod-problema" error={verify.error ?? resendError} />
+        {/* Of the last thing that was tried: each of the two makes the other's problem old. */}
+        <FieldProblem
+          id="cod-problema"
+          error={verify.isPending ? null : (verify.error ?? resendError)}
+        />
       </div>
       <div className="flex flex-wrap gap-x-6">
         <button
           type="button"
-          onClick={onResend}
+          onClick={() => {
+            verify.reset();
+            onResend();
+          }}
           disabled={wait > 0 || isResending}
           className={button('quiet', 'tabular-nums')}
         >
