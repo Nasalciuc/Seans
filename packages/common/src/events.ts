@@ -1,3 +1,4 @@
+import { channel as openChannel } from 'node:diagnostics_channel';
 import { FilmPublished, FilmRatingUpdated, OtpRequested } from '@seans/contracts/events';
 import { type AmqpConnectionManager, type ChannelWrapper, connect } from 'amqp-connection-manager';
 import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
@@ -81,6 +82,13 @@ const HANDS_OVER = {
   'x-overflow': 'reject-publish',
 };
 
+export interface EventHandled {
+  service: string;
+  id: string;
+}
+/** Says which event a service is done with, to whoever listens: the tests do. */
+export const eventHandled = openChannel('seans.event.handled');
+
 export type EventHandlers = {
   [T in EventType]?: (event: EventEnvelope<T>) => Promise<void>;
 };
@@ -88,6 +96,8 @@ export type EventHandlers = {
 export interface PublishOptions {
   id?: string;
   occurredAt?: Date;
+  /** Of the request it comes from, if that one is over by now. */
+  traceId?: string | undefined;
 }
 
 export interface BusOptions {
@@ -157,7 +167,7 @@ export class EventBus {
       type,
       occurredAt: (options.occurredAt ?? new Date()).toISOString(),
       producer: this.service,
-      traceId: currentContext()?.requestId,
+      traceId: options.traceId ?? currentContext()?.requestId,
       version: 1,
       data,
     };
@@ -275,6 +285,7 @@ export class EventBus {
       if (!handler) throw new PermanentError(`no_handler_for_${event.type}`);
       await runInContext({ requestId: event.traceId ?? event.id }, () => handler(event));
       eventsConsumed.inc({ type: event.type, outcome: 'ok' });
+      eventHandled.publish({ service: this.service, id: event.id } satisfies EventHandled);
       return { type: 'done' };
     } catch (error) {
       const permanent = error instanceof PermanentError || error instanceof SyntaxError;

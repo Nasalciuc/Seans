@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { runInContext } from '../../src/context.js';
 import { createDatabase, type DatabaseHandle } from '../../src/db.js';
 import { EventBus } from '../../src/events.js';
 import { outboxOldest } from '../../src/metrics.js';
@@ -12,7 +13,7 @@ const rating = { filmId: 'f-1', votes: 7, average: 8, weighted: 7, version: 1 };
 describe('outbox', () => {
   /** Connected to nothing, like a bus whose broker is down. */
   const cutOff = new EventBus('amqp://127.0.0.1:1', 'sender', testLogger);
-  const received: { id: string; slug: string }[] = [];
+  const received: { id: string; slug: string; traceId: string | undefined }[] = [];
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let handle: DatabaseHandle<{ outbox: typeof outbox }>;
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
@@ -31,7 +32,8 @@ describe('outbox', () => {
     await handle.db.execute(sql`
       CREATE TABLE outbox (
         id uuid PRIMARY KEY DEFAULT uuidv7(), "type" text NOT NULL, data jsonb NOT NULL,
-        occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(), locked_until timestamptz,
+        trace_id text, occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        locked_until timestamptz,
         published_at timestamptz)`);
   });
   beforeEach(async () => {
@@ -42,8 +44,8 @@ describe('outbox', () => {
     receiver = new EventBus(broker.url, 'receiver', testLogger);
     await receiver.subscribe(
       {
-        'catalog.film.published': async ({ id, data }) => {
-          received.push({ id, slug: data.slug });
+        'catalog.film.published': async ({ id, data, traceId }) => {
+          received.push({ id, slug: data.slug, traceId });
         },
       },
       { prefetch: 1 },
@@ -128,6 +130,14 @@ describe('outbox', () => {
     await relay().publishBatch();
     expect(await pending()).toBe(0);
     await eventually(async () => expect(received.map((event) => event.slug)).toEqual(slugs));
+  });
+
+  it('remembers which request an event comes from', async () => {
+    await runInContext({ requestId: 'req-1' }, () =>
+      addToOutbox(handle.db, 'catalog.film.published', film),
+    );
+    await relay().publishBatch();
+    await eventually(async () => expect(received).toMatchObject([{ traceId: 'req-1' }]));
   });
 
   it('keeps an event while the broker is down, and sends it after the lease runs out', async () => {
