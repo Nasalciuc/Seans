@@ -69,8 +69,6 @@ export function useSendVote() {
   const account = useAccount();
   return useMutation({
     mutationKey: [VOTES, account],
-    // The order inside this tab, also in a browser without locks.
-    scope: { id: VOTES },
     mutationFn: (filmId: string) => send(queries, filmId),
     onSuccess: async (saved, filmId) => {
       if (!saved) return;

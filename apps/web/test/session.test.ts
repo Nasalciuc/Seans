@@ -4,7 +4,7 @@ const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const page = { cookie: '' };
 vi.stubGlobal('fetch', fetchMock);
 vi.stubGlobal('document', page);
-/** Node has them too. Without, the cookies can change while an answer is on its way. */
+/** Node has them too. Without, another tab can change the cookies while an answer is on its way. */
 const { locks } = navigator;
 const browser: { locks?: typeof locks } = {};
 vi.stubGlobal('navigator', browser);
@@ -35,6 +35,7 @@ const later = () => {
   fetchMock.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
   return (response: Response) => arrive(response);
 };
+const requestHasLeft = () => vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
 it('never asks for a token for a visitor', async () => {
   page.cookie = 'theme=dark';
@@ -86,6 +87,7 @@ it('does not use the token of the person who was here before', async () => {
 it('throws away an answer that comes after the person has left', async () => {
   const answerToAna = later();
   const waiting = session.getToken();
+  await requestHasLeft();
   page.cookie = '';
   answerToAna(token('of-ana'));
   expect(await waiting).toBeNull();
@@ -94,14 +96,16 @@ it('throws away an answer that comes after the person has left', async () => {
   expect(await session.getToken()).toBe('new');
 });
 
-it('does not make the next person wait for the last one’s answer', async () => {
+it('does not give the next person the answer meant for the last one', async () => {
   const answerToAna = later();
   const ana = session.getToken();
+  await requestHasLeft();
   page.cookie = ION;
   fetchMock.mockImplementation(async () => token('of-ion'));
-  expect(await session.getToken()).toBe('of-ion');
+  const ion = session.getToken();
   answerToAna(token('of-ana'));
   expect(await ana).toBeNull();
+  expect(await ion).toBe('of-ion');
   expect(await session.getToken()).toBe('of-ion');
 });
 
