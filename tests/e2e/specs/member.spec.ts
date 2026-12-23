@@ -1,0 +1,146 @@
+import { expect, login, newEmail, test, votesFor } from '../support';
+
+test('a vote given before logging in is kept, saved and shown in the rating', async ({ page }) => {
+  await page.goto('/ro/film/coffee-run');
+  const votes = page.getByText(/^\d+ de voturi$/);
+  const before = await votesFor(page, 'coffee-run');
+
+  await page.getByRole('radio', { name: /^9,/ }).click();
+  await expect(page).toHaveURL(/\/ro\/intra\?dupa=/);
+  await login(page);
+
+  await expect(page).toHaveURL(/\/ro\/film\/coffee-run$/);
+  await expect(page.getByRole('radio', { name: /^9,/ })).toBeChecked();
+  // The promise of this phase: a vote changes the rating on the page in under ten seconds.
+  await expect(votes).toHaveText(`${before + 1} de voturi`, { timeout: 10_000 });
+
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /^9,/ })).toBeChecked();
+});
+
+test('a vote can be changed, and taken back by pressing it again', async ({ page }) => {
+  await page.goto('/ro/intra?dupa=/ro/film/hero');
+  await login(page);
+  const votes = page.getByText(/^\d+ de voturi$/);
+  const before = await votesFor(page, 'hero');
+
+  await page.getByRole('radio', { name: /^4,/ }).click();
+  await expect(votes).toHaveText(`${before + 1} de voturi`, { timeout: 10_000 });
+  await page.getByRole('radio', { name: /^8,/ }).click();
+  await expect(page.getByText('Foarte bun')).toBeVisible();
+  await page.getByRole('radio', { name: /^8,/ }).click();
+  await expect(page.getByRole('radio', { name: /^8,/ })).not.toBeChecked();
+  await expect(votes).toHaveText(`${before} de voturi`, { timeout: 12_000 });
+});
+
+test('a vote survives a lost connection', async ({ page, context, problems }) => {
+  await page.goto('/ro/intra?dupa=/ro/film/charge');
+  await login(page);
+  await expect(page.getByRole('radio')).toHaveCount(10);
+  await context.setOffline(true);
+  await page.getByRole('radio', { name: /^7,/ }).click();
+  await expect(page.getByText('Votul tău e salvat și pleacă singur')).toBeVisible();
+
+  const sent = page.waitForResponse((r) => r.url().endsWith('/vote') && r.status() === 200);
+  await context.setOffline(false);
+  await sent;
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /^7,/ })).toBeChecked();
+  // The browser reports the failed request itself: that is the one error expected here.
+  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('ERR_INTERNET')));
+});
+
+test('a review is written, shown as text, changed and deleted', async ({ page }) => {
+  await page.goto('/ro/intra?dupa=/ro/film/wing-it');
+  await login(page);
+  const attack = '<img src=x onerror="document.title=\'spart\'"> și <script>alert(1)</script>';
+  const text = `Scurt și vesel, cu un final bun. ${attack}`;
+
+  await page.getByRole('button', { name: 'Scrie o recenzie' }).click();
+  await page.getByLabel('Recenzia ta').fill('Prea scurt');
+  await expect(page.getByRole('button', { name: 'Publică recenzia' })).toBeDisabled();
+  await page.getByLabel('Recenzia ta').fill(text);
+  await page.getByRole('button', { name: 'Publică recenzia' }).click();
+  await expect(
+    page.getByRole('main').getByRole('listitem').filter({ hasText: text }),
+  ).toBeVisible();
+
+  // The page made for everyone carries it too, and nothing in it runs.
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get('/ro/film/wing-it')).text()).includes('Scurt și vesel'),
+      {
+        timeout: 45_000,
+        intervals: [2000],
+      },
+    )
+    .toBe(true);
+  await page.reload();
+  await expect(
+    page.getByRole('main').getByRole('listitem').filter({ hasText: text }),
+  ).toBeVisible();
+  await expect(page).toHaveTitle(/^Din mers!/);
+
+  await page.getByRole('button', { name: 'Schimbă recenzia' }).click();
+  await page.getByRole('button', { name: 'Șterge recenzia' }).click();
+  await expect(page.getByRole('button', { name: 'Scrie o recenzie' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: text })).toHaveCount(
+    0,
+  );
+});
+test.describe.configure({ timeout: 75_000 });
+
+test('the list of films to see', async ({ page }) => {
+  await page.goto('/ro/intra?dupa=/ro/film/trei-ierni');
+  await login(page);
+  await page.getByRole('button', { name: 'Vreau să văd' }).click();
+  await expect(page.getByRole('button', { name: 'E pe lista ta' })).toBeVisible();
+
+  await page.goto('/ro/lista');
+  await expect(page.getByRole('link', { name: 'Trei ierni' })).toBeVisible();
+  await page.getByRole('button', { name: 'Scoate din listă: Trei ierni' }).click();
+  await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
+});
+
+test('name, devices and leaving', async ({ page, browser }) => {
+  const email = newEmail();
+  await page.goto('/ro/intra?dupa=/ro/cont');
+  await login(page, email);
+  await expect(page.getByText(`Intri cu ${email}`)).toBeVisible();
+
+  await page.getByLabel('Numele tău').fill('Ștefan Țurcanu');
+  await page.getByRole('button', { name: 'Salvează numele' }).click();
+  await expect(page.getByText('Numele e salvat')).toBeVisible();
+
+  // A second device: another browser, the same person. It waits a minute for its own code,
+  // unless it asks from another address, so the limit is met here on purpose.
+  const second = await browser.newContext();
+  const other = await second.newPage();
+  await other.goto('/ro/intra');
+  await other.getByLabel('Adresa de email').fill(email);
+  await other.getByRole('button', { name: 'Trimite codul' }).click();
+  await expect(other.getByText('Ți-am trimis deja un cod.')).toBeVisible();
+  await second.close();
+
+  await page.getByRole('button', { name: 'Ieși din cont' }).click();
+  await expect(page).toHaveURL(/\/ro$/);
+  await expect(page.getByRole('link', { name: 'Intră în cont' })).toBeVisible();
+  await page.goto('/ro/cont');
+  await expect(page.getByText('Ca să-ți vezi contul, intră mai întâi.')).toBeVisible();
+});
+
+test('a wrong code says how many tries are left', async ({ page, problems }) => {
+  await page.goto('/ro/intra');
+  await page.getByLabel('Adresa de email').fill('fara-domeniu@');
+  await page.getByRole('button', { name: 'Trimite codul' }).click();
+  await expect(page.getByText('Adresa nu pare completă.')).toBeVisible();
+
+  await page.getByLabel('Adresa de email').fill(newEmail());
+  await page.getByRole('button', { name: 'Trimite codul' }).click();
+  await page.getByLabel('Codul din email').fill('000000');
+  await expect(page.getByText('Mai ai 4 încercări.')).toBeVisible();
+  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('status of 400')));
+});
