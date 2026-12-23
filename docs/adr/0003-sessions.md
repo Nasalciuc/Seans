@@ -9,10 +9,16 @@ when it is older than a day: one write per person per day. If an already replace
 again, the session was copied, so all of it is closed. During a release, rotation can be suspended
 with a switch in Valkey that expires by itself.
 
+There are two exceptions, and in both the token before the current one is traded for the current
+one. For 60 seconds after a rotation, because two tabs can renew in the same second. And later, if
+the token was signed in the very minute of the rotation: that is what `auth` hands out when the
+connection to the database breaks and it cannot find out whether the rotation was saved.
+
 Closed sessions are the exception that has to be known everywhere. Each instance of `auth` keeps
 them in memory and asks Postgres for new ones every five seconds. If the database is down, the
 last known list stays valid and renewals keep working. There is no second store that could
 disagree with the first.
 
 **What it costs.** Closing a session takes effect within five seconds for renewals, and within the
-15 minutes of the last access token for everything else (five minutes for administrators).
+15 minutes of the last access token for everything else (five minutes for administrators). A copy
+of a token used within those 60 seconds goes unnoticed until the next rotation, a day later.

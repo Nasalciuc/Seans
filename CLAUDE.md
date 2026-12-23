@@ -1,17 +1,21 @@
 # Seans: notes for whoever writes code here
 
-A film release platform on microservices. Code, comments, commits and documents are in English;
-the interface is in Romanian and Russian.
+A film release platform on microservices. `README.md` says what it is, `docs/adr` why it is this
+way. Code, comments, commits and documents are in English; the interface is in Romanian and
+Russian.
 
 ## Commands
 
 ```bash
-pnpm secrets           # once: keys and passwords, in .secrets
+pnpm start             # everything in Docker: http://localhost:8080, emails at :8025
+pnpm secrets           # once: keys and passwords for the next lines, in .secrets
 pnpm infra             # only databases, queue and mailbox
 pnpm migrate && pnpm dev   # services and site from source: http://localhost:3000
+pnpm seed              # demo films, votes and reviews; safe to repeat
 
 pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every commit
 pnpm test:integration  # needs `pnpm infra` and the TEST_* variables from .github/workflows/ci.yaml
+pnpm e2e               # needs `pnpm start`
 
 pnpm gen               # after a change in packages/contracts/proto
 pnpm api               # after a change in the gateway's schemas or routes
@@ -28,11 +32,11 @@ pnpm --filter @seans/auth db:generate   # after a change in a service's schema.t
 - Identity comes from gRPC metadata, set by the gateway. Never from a request body.
 - No HTML depends on who is logged in. Personal data is fetched by the browser.
 - A change in a contract must work with the previous version still running.
-- A new secret goes into `tools/secrets.mjs` and the Zod schema of the service, and is read from
-  a file.
+- A new secret goes into `tools/secrets.mjs`, `compose.yaml` and the Zod schema of the service,
+  and is read from a file.
 
-`pnpm boundaries` and `buf breaking` check what can be checked. If one of them fails, the rule is
-probably right.
+`tests/infra`, `pnpm boundaries` and `buf breaking` check what can be checked. If one of them
+fails, the rule is probably right.
 
 ## Where things are
 

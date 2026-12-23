@@ -10,7 +10,8 @@ the page is on the screen. The server that makes pages has no access to tokens a
 **What it costs.**
 
 - The header does not know who is logged in until a script runs. A harmless cookie,
-  `seans_session=1`, says that a session exists, so the button is right from the first moment.
+  `seans_session`, says that a session exists, so the button is right from the first moment. It
+  holds a mark of the account, so a page that was left open notices when somebody else logs in.
 - A strict content policy cannot use a nonce, because a shared page would share it too. Our small
   server reads each finished page and lists the hashes of its inline scripts, but only of those
   that carry nothing but data. The recipe in the Next.js documentation, with Subresource

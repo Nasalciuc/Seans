@@ -49,11 +49,13 @@ flowchart LR
   gateway -->|gRPC| users
   gateway -->|gRPC| catalog
   gateway -->|gRPC| rating
-  rating -->|is it out yet?| catalog
+  rating -->|a film it has not heard of| catalog
   auth -. login code .-> mq{{RabbitMQ}}
   rating -. new average .-> mq
+  catalog -. release date .-> mq
   mq -.-> notification --> smtp([Email])
   mq -.-> catalog
+  mq -.-> rating
 ```
 
 | Service        | Owns                                                                                   |
@@ -122,18 +124,22 @@ Some of the questions they answer:
 ## Development
 
 ```bash
+pnpm secrets                 # once: keys and passwords, in .secrets
 pnpm infra                   # databases, queue and mailbox only
 pnpm migrate && pnpm dev     # everything else from source, on http://localhost:3000
-pnpm seed
 ```
 
-Real films: put a free token from [TMDB](https://www.themoviedb.org/settings/api) in
-`.secrets/tmdb_token`, then `docker compose restart catalog && docker compose run --rm tmdb 500`.
+`pnpm dev` keeps running. In another terminal, `pnpm seed` brings the films.
+
+Real films, in the demo that `pnpm start` runs: put a free token from
+[TMDB](https://www.themoviedb.org/settings/api) in `.secrets/tmdb_token`, then
+`docker compose restart catalog && docker compose run --rm tmdb 500`.
 
 On a server: `node tools/secrets.mjs`, the address of your mail provider in `.secrets/smtp_url`,
 then `SITE_URL=https://… ADMIN_EMAILS=… docker compose -f compose.yaml up -d --build`. It listens
-on port 8080 and expects something in front of it to handle HTTPS. Write the address of that
-something in `infra/traefik/traefik.yaml`, or every visitor will seem to come from the same place.
+on port 8080 and expects something in front of it to handle HTTPS and to send the visitor's address
+in `X-Real-IP`. Write the address of that something in `infra/traefik/traefik.yaml`, or every
+visitor will seem to come from the same place and to share the same limits.
 
 ## What is not here yet
 
