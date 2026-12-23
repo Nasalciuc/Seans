@@ -5,7 +5,13 @@ import { type Channel, connect } from 'amqplib';
 import { Client } from 'pg';
 import { runMigrations } from './db.js';
 import { DomainError } from './errors.js';
-import type { EventBus, EventData, EventType, PublishOptions } from './events.js';
+import {
+  type EventBus,
+  type EventData,
+  type EventHandled,
+  type EventType,
+  eventHandled,
+} from './events.js';
 import { type GrpcHandlers, type GrpcService, toGrpcStatus } from './grpc.js';
 import { createLogger } from './logger.js';
 import { eventsConsumed } from './metrics.js';
@@ -133,27 +139,24 @@ export async function countHandled(type: EventType, outcome = 'ok'): Promise<num
   return counted?.value ?? 0;
 }
 
-let delivery: Promise<unknown> = Promise.resolve();
+const handled = new Set<string>();
+eventHandled.subscribe((message) => {
+  const { service, id } = message as EventHandled;
+  handled.add(`${service} ${id}`);
+});
 
-/**
- * Sends an event, and waits until the service that takes it is done with it. One at a time: what
- * is handled is only counted, so two events of a type could not be told apart.
- */
-export function deliver<T extends EventType>(
+/** Sends an event, and waits until the service it is for, in this process, is done with it. */
+export async function deliver<T extends EventType>(
   bus: EventBus,
+  service: string,
   type: T,
   data: EventData<T>,
-  options?: PublishOptions,
 ): Promise<void> {
-  const next = delivery.then(async () => {
-    const before = await countHandled(type);
-    await bus.publish(type, data, options);
-    await eventually(async () => {
-      if ((await countHandled(type)) === before) throw new Error(`${type} is not handled yet`);
-    });
+  const id = crypto.randomUUID();
+  await bus.publish(type, data, { id });
+  await eventually(async () => {
+    if (!handled.has(`${service} ${id}`)) throw new Error(`${service} is not done with ${type}`);
   });
-  delivery = next.catch(() => undefined);
-  return next;
 }
 
 export type FakeHandlers<S extends GrpcService> = {
