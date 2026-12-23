@@ -69,7 +69,7 @@ export class NoQueueError extends Error {
 const EXCHANGE = 'seans.events';
 const PUBLISH_TIMEOUT_MS = 1000;
 /** Pauses between attempts. After the last one, the message is dead. */
-export const RETRY_DELAYS_MS = [1_000, 5_000, 30_000, 120_000, 600_000];
+const RETRY_DELAYS_MS = [1_000, 5_000, 30_000, 120_000, 600_000];
 /** Long enough to look into it and send it again. Some of them carry an email address. */
 const KEEP_DEAD_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -87,11 +87,11 @@ export type EventHandlers = {
 
 export interface PublishOptions {
   id?: string;
-  occurredAt?: Date;
+  /** ISO 8601. Not a Date, which would cut the time of the outbox down to milliseconds. */
+  occurredAt?: string;
 }
 
 export interface BusOptions {
-  exchange?: string;
   retryDelaysMs?: readonly number[];
 }
 
@@ -105,7 +105,6 @@ export class EventBus {
   private readonly connection: AmqpConnectionManager;
   private readonly publisher: ChannelWrapper;
   private readonly consumers: ChannelWrapper[] = [];
-  private readonly exchange: string;
   private readonly retryDelaysMs: readonly number[];
   /** Messages on their way, and whether the broker sent them back because no queue takes them. */
   private readonly onTheWay = new Map<string, { returned: boolean }>();
@@ -115,9 +114,8 @@ export class EventBus {
     url: string,
     private readonly service: string,
     private readonly logger: Logger,
-    { exchange = EXCHANGE, retryDelaysMs = RETRY_DELAYS_MS }: BusOptions = {},
+    { retryDelaysMs = RETRY_DELAYS_MS }: BusOptions = {},
   ) {
-    this.exchange = exchange;
     this.retryDelaysMs = retryDelaysMs;
     this.connection = connect([url], { heartbeatIntervalInSeconds: 15, reconnectTimeInSeconds: 2 });
     this.connection.on('disconnect', ({ err }) => logger.warn({ err }, 'broker disconnected'));
@@ -131,7 +129,7 @@ export class EventBus {
           const message = this.onTheWay.get(properties.messageId);
           if (message) message.returned = true;
         });
-        await channel.assertExchange(exchange, 'topic', { durable: true });
+        await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
       },
     });
     this.publisher.on('error', (err) => logger.error({ err }, 'publisher channel error'));
@@ -158,7 +156,7 @@ export class EventBus {
     const envelope = {
       id: options.id ?? crypto.randomUUID(),
       type,
-      occurredAt: (options.occurredAt ?? new Date()).toISOString(),
+      occurredAt: options.occurredAt ?? new Date().toISOString(),
       producer: this.service,
       traceId: currentContext()?.requestId,
       version: 1,
@@ -167,7 +165,7 @@ export class EventBus {
     const message = { returned: false };
     this.onTheWay.set(envelope.id, message);
     try {
-      await this.publisher.publish(this.exchange, type, Buffer.from(JSON.stringify(envelope)), {
+      await this.publisher.publish(EXCHANGE, type, Buffer.from(JSON.stringify(envelope)), {
         contentType: 'application/json',
         messageId: envelope.id,
         type,
@@ -200,7 +198,7 @@ export class EventBus {
       confirm: true,
       setup: async (channel: ConfirmChannel) => {
         current = channel;
-        await channel.assertExchange(this.exchange, 'topic', { durable: true });
+        await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
         await channel.assertQueue(dead, {
           durable: true,
           messageTtl: KEEP_DEAD_MS,
@@ -213,7 +211,7 @@ export class EventBus {
           arguments: HANDS_OVER,
         });
         for (const type of Object.keys(handlers)) {
-          await channel.bindQueue(queue, this.exchange, type);
+          await channel.bindQueue(queue, EXCHANGE, type);
         }
         // A message waits in one of these until its time is up, then returns to the main queue.
         for (const [attempt, delay] of this.retryDelaysMs.entries()) {

@@ -16,11 +16,22 @@ interface Sent {
 }
 const sent = new WeakMap<Request, Sent>();
 
+/** Waits no longer than the request does. The renewal itself goes on: others wait for it too. */
+async function tokenFor({ signal }: Request): Promise<string | null> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    getToken().then(resolve, reject);
+  });
+}
+
 const onBehalfOfThePerson: Middleware = {
   async onRequest({ request }) {
-    const token = await getToken();
+    // Before the token: by the time that one is here, the cookie can be somebody else's.
+    const account = getAccount();
+    const token = await tokenFor(request);
     if (!token) return Response.json({ error: { code: 'login_required' } }, { status: 401 });
-    sent.set(request, { account: getAccount(), token, body: await request.clone().text() });
+    sent.set(request, { account, token, body: await request.clone().text() });
     request.headers.set('authorization', `Bearer ${token}`);
     return request;
   },
@@ -29,7 +40,7 @@ const onBehalfOfThePerson: Middleware = {
     if (response.status !== 401 || !before) return response;
     // The key was changed, or the clock here is wrong. A new token settles it, once.
     dropToken(before.token);
-    const token = await getToken();
+    const token = await tokenFor(request);
     // It was somebody else's request if another account is here by now.
     if (!token || getAccount() !== before.account) return response;
     const { url, method, headers, signal } = request;

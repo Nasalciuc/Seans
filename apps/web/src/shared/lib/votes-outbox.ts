@@ -30,11 +30,16 @@ export interface Ballot {
 const boxOf = (owner: Owner) => `${PREFIX}${owner ?? NOBODY}/`;
 const stampOf = (key: string) => key.slice(key.lastIndexOf('/') + 1);
 
-let lastTime = 0;
-/** A later vote has a later stamp, even in the same millisecond. The random part is for other tabs. */
+/**
+ * Later than every vote that is still here, whichever tab wrote it and whatever the clock says.
+ * The random part is for two tabs at the same instant.
+ */
 function newStamp(): string {
-  lastTime = Math.max(Date.now(), lastTime + 1);
-  return `${lastTime}-${Math.random().toString(36).slice(2, 8)}`;
+  const others = storedKeys()
+    .filter((key) => key.startsWith(PREFIX))
+    .map((key) => Number.parseInt(stampOf(key), 10) || 0);
+  const time = Math.max(Date.now(), ...others.map((other) => other + 1));
+  return `${time}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /** In the order in which they were given. */

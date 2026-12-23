@@ -40,8 +40,6 @@ export function useToggleWatchlist() {
   const queries = useQueryClient();
   return useMutation({
     mutationKey: [TOGGLE, useAccount()],
-    // The order inside this tab, also in a browser without locks.
-    scope: { id: TOGGLE },
     // One at a time in all tabs, so the last press is also the last to arrive.
     mutationFn: ({ account, filmId, add }: Toggle) =>
       alone('watchlist', async () => {
@@ -54,18 +52,17 @@ export function useToggleWatchlist() {
         await (add
           ? unwrap(personalApi.PUT('/api/v1/me/watchlist/{id}', request))
           : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', request)));
+
+        const inWatchlist = (state?: MyFilmState) => state && { ...state, inWatchlist: add };
+        queries.setQueryData<MyFilmState>(myFilmKey(account, filmId), inWatchlist);
+        if (add) return;
+        const without = (list?: { films: Film[] }) =>
+          list && { films: list.films.filter(({ id }) => id !== filmId) };
+        queries.setQueriesData({ queryKey: mine(account, 'watchlist') }, without);
       }),
-    onSuccess: async (_, { account, filmId, add }) => {
-      const film = myFilmKey(account, filmId);
-      const lists = mine(account, 'watchlist');
-      queries.setQueryData<MyFilmState>(film, (state) => state && { ...state, inWatchlist: add });
-      if (!add) {
-        queries.setQueriesData<{ films: Film[] }>(
-          { queryKey: lists },
-          (list) => list && { films: list.films.filter(({ id }) => id !== filmId) },
-        );
-      }
-      await Promise.all([film, lists].map((queryKey) => queries.invalidateQueries({ queryKey })));
+    onSuccess: async (_, { account, filmId }) => {
+      const changed = [myFilmKey(account, filmId), mine(account, 'watchlist')];
+      await Promise.all(changed.map((queryKey) => queries.invalidateQueries({ queryKey })));
     },
   });
 }

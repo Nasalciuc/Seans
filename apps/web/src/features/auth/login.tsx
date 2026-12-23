@@ -118,7 +118,7 @@ function Code({
   const verify = useMutation({
     mutationFn: (value: string) => {
       const body = { challengeId: challenge.id, code: value };
-      return logIn(() => unwrap(publicApi.POST('/api/v1/auth/verify', { body })));
+      return logIn((signal) => unwrap(publicApi.POST('/api/v1/auth/verify', { body, signal })));
     },
     onSuccess: () => router.replace(goTo),
     onError: () => {

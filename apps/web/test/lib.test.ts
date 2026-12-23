@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messagesFor } from '../src/i18n';
+import { alone } from '../src/shared/lib/alone';
 import { backoff } from '../src/shared/lib/backoff';
 import { fill, formatDuration, formatRating, plural } from '../src/shared/lib/text';
 import { addDays, dayOf, formatTime, startOfDay } from '../src/shared/lib/time';
@@ -77,5 +78,40 @@ describe('backoff', () => {
   it('never comes back before the server said, only later', () => {
     expect(backoff(0, 20, () => 0)).toBe(20_000);
     expect(backoff(0, 20, () => 1)).toBe(30_000);
+  });
+});
+
+describe('one at a time', () => {
+  const log: string[] = [];
+  const work = (name: string, ms: number, error?: Error) => async () => {
+    log.push(`${name} begins`);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    log.push(`${name} ends`);
+    if (error) throw error;
+    return name;
+  };
+  beforeEach(() => {
+    log.length = 0;
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Node has locks as well.
+  it.each([
+    ['with locks', () => {}],
+    ['without them', () => vi.stubGlobal('navigator', {})],
+  ])('%s, in the order of the requests', async (_, prepare) => {
+    prepare();
+    const failing = alone('a', work('first', 20, new Error('no')));
+    const others = [alone('a', work('second', 1)), alone('a', work('third', 1))];
+    await expect(failing).rejects.toThrow('no');
+    expect(await Promise.all(others)).toEqual(['second', 'third']);
+    const names = ['first', 'second', 'third'];
+    expect(log).toEqual(names.flatMap((name) => [`${name} begins`, `${name} ends`]));
+  });
+
+  it('does not make others wait', async () => {
+    vi.stubGlobal('navigator', {});
+    await Promise.all([alone('a', work('slow', 20)), alone('b', work('other', 1))]);
+    expect(log).toEqual(['slow begins', 'other begins', 'other ends', 'slow ends']);
   });
 });
