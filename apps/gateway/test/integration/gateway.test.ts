@@ -48,8 +48,8 @@ describe('gateway', () => {
     sessionId: '0198c1f0-0000-7000-8000-000000000002',
     role: 'user' as const,
   };
-  const bearer = (role: 'user' | 'admin' = 'user') => ({
-    authorization: `Bearer ${signer.sign({ ...identity, role }).token}`,
+  const bearer = (role: 'user' | 'admin' = 'user', accountId = identity.accountId) => ({
+    authorization: `Bearer ${signer.sign({ ...identity, role, accountId }).token}`,
   });
 
   const auth: FakeHandlers<typeof AuthServiceService> = {};
@@ -59,6 +59,8 @@ describe('gateway', () => {
   const fakes: { stop(): void }[] = [];
   let app: INestApplicationContext;
   let base: string;
+  /** One instance. `TRUSTED_PROXIES` are the addresses it lets speak for a visitor. */
+  let start: (TRUSTED_PROXIES?: string) => Promise<{ app: INestApplicationContext; base: string }>;
 
   beforeAll(async () => {
     const started = await Promise.all([
@@ -69,18 +71,22 @@ describe('gateway', () => {
     ]);
     fakes.push(...started);
     const [authUrl, usersUrl, catalogUrl, ratingUrl] = started.map((fake) => fake.url);
-    const port = await freePort();
-    const config = readConfig({
-      HTTP_PORT: String(port),
-      AUTH_URL: authUrl,
-      USERS_URL: usersUrl,
-      CATALOG_URL: catalogUrl,
-      RATING_URL: ratingUrl,
-      REDIS_STATE_URL: testUrls.redis,
-      ACCESS_PUBLIC_KEYS: keys.publicKey,
-    });
-    app = await createService(serviceOptions(config, testLogger));
-    base = `http://127.0.0.1:${port}/api/v1`;
+    start = async (TRUSTED_PROXIES) => {
+      const port = await freePort();
+      const config = readConfig({
+        HTTP_PORT: String(port),
+        AUTH_URL: authUrl,
+        USERS_URL: usersUrl,
+        CATALOG_URL: catalogUrl,
+        RATING_URL: ratingUrl,
+        REDIS_STATE_URL: testUrls.redis,
+        ACCESS_PUBLIC_KEYS: keys.publicKey,
+        TRUSTED_PROXIES,
+      });
+      const started = await createService(serviceOptions(config, testLogger));
+      return { app: started, base: `http://127.0.0.1:${port}/api/v1` };
+    };
+    ({ app, base } = await start());
   });
   afterAll(async () => {
     await app?.close();
@@ -138,6 +144,16 @@ describe('gateway', () => {
         'x-role': 'admin',
       });
       expect(seen && requireIdentity(seen)).toEqual(identity);
+    });
+
+    it('reads the header as the standard says: any case, any number of spaces', async () => {
+      rating.listWatchlist = () => ({ filmIds: [] });
+      const token = bearer().authorization.slice('Bearer '.length);
+      for (const authorization of [`bearer ${token}`, `BEARER   ${token}`]) {
+        expect((await get('/me/watchlist', { authorization })).status).toBe(200);
+      }
+      const response = await get('/me/watchlist', { authorization: `Basic ${token}` });
+      expect(response.status).toBe(401);
     });
 
     it('keeps the admin routes for administrators', async () => {
@@ -265,10 +281,25 @@ describe('gateway', () => {
     });
   });
 
+  it('counts votes for each account, not for everyone behind the same address', async () => {
+    rating.putVote = () => ({ countsAt: undefined });
+    const vote = async (headers: Record<string, string>) =>
+      (await send('PUT', `/films/${film.id}/vote`, { value: 8 }, headers)).status;
+    const times = (n: number, headers: Record<string, string>) =>
+      Promise.all(Array.from({ length: n }, () => vote(headers)));
+    const [ana, ion] = [crypto.randomUUID(), crypto.randomUUID()].map((id) => bearer('user', id));
+
+    // Without a token there is nothing to count: this must not use up anybody's share.
+    expect(new Set(await times(70, {}))).toEqual(new Set([401]));
+    expect(new Set(await times(60, ana ?? {}))).toEqual(new Set([200]));
+    expect(await vote(ana ?? {})).toBe(429);
+    expect(await vote(ion ?? {})).toBe(200);
+  });
+
   describe('login', () => {
-    it('hides the refresh token in a cookie that only auth receives', async () => {
+    const logInAs = async (accountId: string) => {
       auth.verifyOtp = () => ({
-        accountId: identity.accountId,
+        accountId,
         accessToken: 'access',
         accessExpiresAt: new Date(Date.now() + 900_000),
         refreshToken: 'secret-refresh',
@@ -276,23 +307,59 @@ describe('gateway', () => {
         isNewAccount: true,
       });
       const response = await send('POST', '/auth/verify', { challengeId: 'c', code: '123456' });
-      expect(await response.text()).not.toContain('secret-refresh');
-      const cookie = response.headers.getSetCookie().find((c) => c.startsWith('seans_refresh='));
-      expect(cookie).toContain('Path=/auth/refresh');
-      expect(cookie).toContain('HttpOnly');
-      expect(cookie).toContain('Secure');
-      expect(cookie).toContain('SameSite=Lax');
+      const cookies = response.headers.getSetCookie();
+      const cookie = (name: string) => cookies.find((c) => c.startsWith(`${name}=`)) ?? '';
+      return { text: await response.text(), cookie };
+    };
+
+    it('hides the refresh token in a cookie that only auth receives', async () => {
+      const { text, cookie } = await logInAs(identity.accountId);
+      expect(text).not.toContain('secret-refresh');
+      const refresh = cookie('seans_refresh');
+      for (const part of ['Path=/auth/refresh', 'HttpOnly', 'Secure', 'SameSite=Lax']) {
+        expect(refresh).toContain(part);
+      }
     });
 
-    it('does not believe an address the client made up', async () => {
+    it('marks the account in a cookie that pages can read, without saying which it is', async () => {
+      const other = crypto.randomUUID();
+      const answers = [
+        await logInAs(identity.accountId),
+        await logInAs(identity.accountId),
+        await logInAs(other),
+      ];
+      const [first, again, stranger] = answers.map(({ cookie }) => cookie('seans_session'));
+      expect(first).toMatch(/^seans_session=[\w-]{16};/);
+      expect(first).not.toContain('HttpOnly');
+      const mark = (cookie = '') => cookie.split(';')[0];
+      expect(mark(again)).toBe(mark(first));
+      expect(mark(stranger)).not.toBe(mark(first));
+    });
+
+    it('believes only our proxy about who the visitor is', async () => {
       let ip = '';
       auth.sendOtp = (request) => {
         ip = request.ip;
         return { challengeId: 'c', expiresInSeconds: 300, resendAfterSeconds: 60 };
       };
       const body = { email: 'ana@seans.test' };
-      await send('POST', '/auth/otp', body, { 'x-forwarded-for': '6.6.6.6' });
+      const made = { 'x-real-ip': '6.6.6.6', 'x-forwarded-for': '6.6.6.6' };
+      await send('POST', '/auth/otp', body, made);
       expect(ip).toBe('127.0.0.1');
+
+      // As Traefik says it, with another proxy in front of it.
+      const behind = await start('127.0.0.1');
+      await fetch(`${behind.base}/auth/otp`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: {
+          'content-type': 'application/json',
+          'x-real-ip': '9.9.9.9',
+          'x-forwarded-for': '9.9.9.9, 10.0.0.5',
+        },
+      });
+      expect(ip).toBe('9.9.9.9');
+      await behind.app.close();
     });
   });
 

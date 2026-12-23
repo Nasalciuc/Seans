@@ -40,12 +40,12 @@ export class AuthController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<z.output<typeof loginSchema>> {
     const session = await this.services.auth.verifyOtp({ ...body, userAgent: userAgent ?? '' });
-    setRefreshCookie(
-      reply,
-      session.refreshToken,
-      required(session.refreshExpiresAt, 'refreshExpiresAt'),
-      this.config.COOKIE_SECURE,
-    );
+    const refresh = {
+      accountId: session.accountId,
+      token: session.refreshToken,
+      expiresAt: required(session.refreshExpiresAt, 'refreshExpiresAt'),
+    };
+    setRefreshCookie(reply, refresh, this.config.COOKIE_SECURE);
     return {
       accessToken: session.accessToken,
       expiresAt: required(session.accessExpiresAt, 'accessExpiresAt').toISOString(),
