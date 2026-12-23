@@ -1,4 +1,4 @@
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus, type EventEnvelope } from '@seans/common/events';
@@ -50,30 +50,37 @@ const json =
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 
 describe('catalog', () => {
+  /** Closed at the end, the last first, also when only a part of it could be opened. */
+  const opened = new AsyncDisposableStack();
+  afterAll(() => opened.disposeAsync());
   const redis = createRedis(testUrls.redis, 'test', testLogger);
+  opened.defer(() => redis.disconnect());
   const published: EventEnvelope<'catalog.film.published'>[] = [];
   const tmdbAnswers = new Map<string, Answer>();
-  let tmdb: Server;
-  let broker: Awaited<ReturnType<typeof createTestBroker>>;
   /** Of another service. */
   let bus: EventBus;
-  let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let sql: Client;
   let app: INestApplicationContext;
   let catalog: GrpcClient<typeof CatalogServiceService>;
 
   beforeAll(async () => {
-    broker = await createTestBroker();
+    const broker = await createTestBroker();
+    opened.defer(broker.drop);
     bus = new EventBus(broker.url, 'other', testLogger);
-    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
+    opened.defer(() => bus.close());
+    const migrations = fileURLToPath(new URL('../../drizzle', import.meta.url));
+    const database = await createTestDatabase(migrations);
+    opened.defer(database.drop);
     sql = new Client({ connectionString: database.url });
+    opened.defer(() => sql.end());
     await sql.connect();
     const [port, tmdbPort] = [await freePort(), await freePort()];
-    tmdb = createServer((request, response) => {
+    const tmdb = createServer((request, response) => {
       const id = request.url?.match(/^\/3\/movie\/(\d+)/)?.[1] ?? '';
       const answer = tmdbAnswers.get(id) ?? json({}, 404);
       answer(response);
     }).listen(tmdbPort);
+    opened.defer(() => void tmdb.close());
     await bus.subscribe({
       'catalog.film.published': async (event) => {
         published.push(event);
@@ -89,17 +96,9 @@ describe('catalog', () => {
     });
     await redis.flushdb();
     app = await createService(serviceOptions(config, testLogger));
+    opened.defer(() => app.close());
     catalog = createGrpcClient(CatalogServiceService, `127.0.0.1:${port}`);
-  });
-  afterAll(async () => {
-    catalog?.close();
-    await app?.close();
-    await bus.close();
-    await broker.drop();
-    tmdb.close();
-    redis.disconnect();
-    await sql.end();
-    await database.drop();
+    opened.defer(() => catalog.close());
   });
 
   const add = async (over: Partial<UpsertFilmRequest> & { slug: string }, releaseAt?: Date) => {

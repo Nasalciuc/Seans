@@ -6,22 +6,21 @@ import { createTestBroker, eventually, testLogger, withBroker } from '../../src/
 const data = { filmId: 'f-1', votes: 3, average: 7.5, weighted: 6.9, version: 1 };
 
 describe('EventBus', () => {
+  let opened: AsyncDisposableStack;
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
-  const open: EventBus[] = [];
 
   const bus = (service: string, url = broker.url) => {
     const created = new EventBus(url, service, testLogger, { retryDelaysMs: [20, 20] });
-    open.push(created);
+    opened.defer(() => created.close());
     return created;
   };
 
   beforeEach(async () => {
+    opened = new AsyncDisposableStack();
     broker = await createTestBroker();
+    opened.defer(broker.drop);
   });
-  afterEach(async () => {
-    await Promise.all(open.splice(0).map((b) => b.close()));
-    await broker.drop();
-  });
+  afterEach(() => opened.disposeAsync());
 
   const waiting = (queue: string) =>
     withBroker(broker.url, async (channel) => (await channel.checkQueue(queue)).messageCount);

@@ -12,26 +12,32 @@ const rating = { filmId: 'f-1', votes: 7, average: 8, weighted: 7, version: 1 };
 
 describe('outbox', () => {
   const received: { id: string; slug: string; traceId: string | undefined }[] = [];
-  let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let handle: DatabaseHandle<{ outbox: typeof outbox }>;
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
   let bus: EventBus;
-  const open: EventBus[] = [];
+  /** Closed at the end, the last first, also when only a part of it could be opened. */
+  const opened = new AsyncDisposableStack();
+  afterAll(() => opened.disposeAsync());
+  /** The same, for one test. */
+  let openedNow: AsyncDisposableStack;
+  afterEach(() => openedNow.disposeAsync());
 
   const connectAs = (service: string, url = broker.url) => {
     const created = new EventBus(url, service, testLogger);
-    open.push(created);
+    openedNow.defer(() => created.close());
     return created;
   };
 
   beforeAll(async () => {
-    database = await createTestDatabase();
+    const database = await createTestDatabase();
+    opened.defer(database.drop);
     handle = createDatabase({
       url: database.url,
       schema: { outbox },
       name: 'test',
       logger: testLogger,
     });
+    opened.defer(() => handle.pool.end());
     await handle.db.execute(sql`
       CREATE TABLE outbox (
         id uuid PRIMARY KEY DEFAULT uuidv7(), "type" text NOT NULL, data jsonb NOT NULL,
@@ -40,9 +46,11 @@ describe('outbox', () => {
         published_at timestamptz)`);
   });
   beforeEach(async () => {
+    openedNow = new AsyncDisposableStack();
     await handle.db.execute(sql`TRUNCATE outbox`);
     received.length = 0;
     broker = await createTestBroker();
+    openedNow.defer(broker.drop);
     bus = connectAs('sender');
     // The only service there is, and it takes nothing but films.
     await connectAs('receiver').subscribe(
@@ -53,14 +61,6 @@ describe('outbox', () => {
       },
       { prefetch: 1 },
     );
-  });
-  afterEach(async () => {
-    await Promise.all(open.splice(0).map((connected) => connected.close()));
-    await broker.drop();
-  });
-  afterAll(async () => {
-    await handle.pool.end();
-    await database.drop();
   });
 
   const relay = (through = bus) => new OutboxRelay(handle.db, through, testLogger);

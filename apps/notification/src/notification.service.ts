@@ -59,7 +59,20 @@ export class NotificationService implements OnModuleInit, OnApplicationShutdown 
       await this.giveUp(id, claim).catch(() => {});
       throw error;
     }
-    await this.db.update(deliveries).set({ sentAt: sql`now()` }).where(emailFor(id));
+    await this.markSent(id);
+  }
+
+  /**
+   * Never fails: the email has left, and if the event came back, it would be sent again. The
+   * second try is for a lost connection. If that one fails too, only the log knows of the email.
+   */
+  private async markSent(eventId: string): Promise<void> {
+    const save = async () => {
+      await this.db.update(deliveries).set({ sentAt: sql`now()` }).where(emailFor(eventId));
+    };
+    await save()
+      .catch(save)
+      .catch((err) => this.logger.error({ err, eventId }, 'an email was sent, but not marked so'));
   }
 
   /**
