@@ -276,8 +276,18 @@ test('when the server refuses, the page says so and shows what is true', async (
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
   await expect(page.getByText('Nu a mers.')).toBeVisible();
   await expect(page.getByText('Intri cu')).toBeVisible();
+
+  // Whatever else does not answer, one can always leave.
+  await page.unroute('**/auth/refresh');
+  await page.route('**/api/v1/me', (route) => route.fulfill({ status: 503 }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Ieși din cont' }).click();
+  await expect(page).toHaveURL(/\/ro$/);
+  await expect(page.getByRole('link', { name: 'Intră în cont' })).toBeVisible();
+
   await expectProblem(problems, /status of 503 .*\/me\/watchlist\/[\w-]+$/);
   await expectProblem(problems, /status of 503 .*\/auth\/refresh$/);
+  await expectProblem(problems, /status of 503 .*\/api\/v1\/me$/);
 });
 
 test('name, devices and leaving', async ({ page, browser, problems }) => {
