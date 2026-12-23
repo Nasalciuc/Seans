@@ -109,8 +109,12 @@ down. The reasons for this and for five other choices are in [docs/adr](docs/adr
 ```bash
 pnpm lint && pnpm typecheck && pnpm boundaries
 pnpm test                 # logic, and the rules about Docker Compose
-pnpm test:integration     # against real Postgres, Valkey, RabbitMQ and SMTP
-pnpm e2e                  # Chrome, against the running system
+
+pnpm infra                # databases, queue and mailbox; the demo may run next to them
+pnpm test:integration     # against those
+
+pnpm --filter @seans/e2e exec playwright install chromium    # once
+pnpm start && pnpm e2e    # in that browser, against the whole system
 ```
 
 Some of the questions they answer:
@@ -125,7 +129,7 @@ Some of the questions they answer:
 
 ```bash
 pnpm secrets                 # once: keys and passwords, in .secrets
-pnpm infra                   # databases, queue and mailbox only
+pnpm infra                   # databases, queue and mailbox (http://localhost:8026)
 pnpm migrate && pnpm dev     # everything else from source, on http://localhost:3000
 ```
 
@@ -147,7 +151,8 @@ visitor will seem to come from the same place and to share the same limits.
   halls with seats.
 - **Certificates between services.** Inside the private network they trust each other.
 - **A second factor for administrators**, moderation of reviews, changing the email address.
-- **Traces and dashboards.** Every service has `/metrics` and logs in JSON; nothing collects them.
+- **Traces and dashboards.** The services have `/metrics` and, like `web`, write logs in JSON.
+  Nothing collects them.
 
 ## Credits
 

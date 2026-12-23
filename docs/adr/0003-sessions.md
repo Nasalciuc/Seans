@@ -7,7 +7,8 @@ stolen cookie works for 30 days and nobody notices.
 **Decision.** The refresh token is signed and checked without the database. It is replaced only
 when it is older than a day: one write per person per day. If an already replaced token shows up
 again, the session was copied, so all of it is closed. During a release, rotation can be suspended
-with a switch in Valkey that expires by itself.
+with a switch in Valkey, which works only if it was given an expiry:
+`SET lever:auth:suspend-rotation 1 EX 3600`.
 
 There are two exceptions, and in both the token before the current one is traded for the current
 one. For 60 seconds after a rotation, because two tabs can renew in the same second. And later, if
@@ -19,6 +20,7 @@ them in memory and asks Postgres for new ones every five seconds. If the databas
 last known list stays valid and renewals keep working. There is no second store that could
 disagree with the first.
 
-**What it costs.** Closing a session takes effect within five seconds for renewals, and within the
-15 minutes of the last access token for everything else (five minutes for administrators). A copy
+**What it costs.** Closing a session stops renewals after about five seconds, or as soon as the
+database answers again, because until then an instance knows only what it read last. Everything else
+stops within the 15 minutes of the last access token (five minutes for administrators). A copy
 of a token used within those 60 seconds goes unnoticed until the next rotation, a day later.
