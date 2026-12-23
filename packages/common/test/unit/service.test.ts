@@ -27,12 +27,13 @@ class SlowController {
 }
 GrpcController('UsersService', UsersServiceService)(SlowController);
 
-const startSlow = async (port: number) => {
+const startSlow = async (port: number, onModuleInit?: () => Promise<void>) => {
   const service = await createService({
     module: {
       module: class SlowModule {},
       imports: [InfraModule.register({ name: 'slow', logger: testLogger })],
       controllers: [SlowController],
+      providers: [{ provide: 'preparation', useValue: { onModuleInit } }],
     },
     logger: testLogger,
     grpc: grpcServerOptions({
@@ -40,6 +41,7 @@ const startSlow = async (port: number) => {
       services: { UsersService: UsersServiceService },
       port,
     }),
+    http: { port: await freePort(), trustedProxies: [] },
   });
   const client = createGrpcClient(UsersServiceService, `127.0.0.1:${port}`);
   return { service, client };
@@ -47,6 +49,22 @@ const startSlow = async (port: number) => {
 
 describe('a service', () => {
   afterEach(() => void vi.clearAllMocks());
+
+  it('takes no calls before it is prepared for them', async () => {
+    const port = await freePort();
+    // With connections of its own, or its failure would be remembered by the other client too.
+    const early = createGrpcClient(UsersServiceService, `127.0.0.1:${port}`, {
+      'grpc.use_local_subchannel_pool': 1,
+    });
+    onTestFinished(() => early.close());
+    const { service, client } = await startSlow(port, async () => {
+      await expect(early.getMe({})).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    });
+    onTestFinished(() => service.close());
+    onTestFinished(() => client.close());
+    expect(arrived).not.toHaveBeenCalled();
+    await expect(client.getMe({})).resolves.toHaveProperty('profile');
+  });
 
   it('finishes the calls it has before it stops', async () => {
     const { service, client } = await startSlow(await freePort());

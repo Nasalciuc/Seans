@@ -14,7 +14,10 @@ describe('pnpm secrets', () => {
     folder = mkdtempSync(join(tmpdir(), 'secrets-'));
   });
 
-  const run = () => spawnSync(process.execPath, [script, folder], { encoding: 'utf8' });
+  const run = (umask = '022') =>
+    spawnSync('sh', ['-c', `umask ${umask}; exec "$@"`, 'sh', process.execPath, script, folder], {
+      encoding: 'utf8',
+    });
   const read = (name: string) => readFileSync(join(folder, name), 'utf8');
   const everything = () => readdirSync(folder).map((name) => [name, read(name)]);
 
@@ -22,6 +25,17 @@ describe('pnpm secrets', () => {
     chmodSync(folder, 0o755);
     run();
     expect(statSync(folder).mode & 0o777).toBe(0o700);
+  });
+
+  it('lets the containers read every file, also with a strict umask', () => {
+    const closed = () =>
+      readdirSync(folder).filter((name) => (statSync(join(folder, name)).mode & 0o777) !== 0o644);
+    expect(run('077').status).toBe(0);
+    expect(closed()).toEqual([]);
+    // One that somebody has written by hand.
+    chmodSync(join(folder, 'tmdb_token'), 0o600);
+    run('077');
+    expect(closed()).toEqual([]);
   });
 
   it('makes what is missing and never touches what is there', () => {

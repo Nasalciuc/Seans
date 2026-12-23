@@ -53,9 +53,3 @@ export async function runMigrations(folder: string, url = migrateUrl()): Promise
 
 const migrateUrl = () =>
   loadConfig(z.object({ MIGRATE_DATABASE_URL: z.string().min(1) })).MIGRATE_DATABASE_URL;
-
-export const isUniqueViolation = (error: unknown, constraint?: string): boolean => {
-  const cause = (error as { cause?: unknown }).cause ?? error;
-  const { code, constraint: name } = cause as { code?: string; constraint?: string };
-  return code === '23505' && (constraint === undefined || constraint === name);
-};

@@ -5,12 +5,14 @@ export type { Redis } from 'ioredis';
 
 /**
  * A Redis that answers slowly must not hold requests open: 200 ms, then the caller
- * decides what a missing answer means.
+ * decides what a missing answer means. After a second without a word the connection is
+ * replaced, because the questions it still waits for would only pile up in memory.
  */
 export function createRedis(url: string, name: string, logger: Logger): Redis {
   const redis = new Redis(url, {
     connectionName: name,
     commandTimeout: 200,
+    socketTimeout: 1000,
     maxRetriesPerRequest: 1,
     retryStrategy: (attempt) => Math.min(attempt * 200, 5000),
   });
