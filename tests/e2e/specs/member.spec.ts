@@ -38,12 +38,24 @@ test('a vote can be changed, and taken back by pressing it again', async ({ page
   const votes = page.getByText(/^\d+ de voturi$/);
   const before = await votesFor(page, 'hero');
 
-  await page.getByRole('radio', { name: /^4,/ }).click();
+  const seat = (value: number) => page.getByRole('radio', { name: new RegExp(`^${value},`) });
+  const answerTo = (method: string) =>
+    page.waitForResponse((r) => r.url().endsWith('/vote') && r.request().method() === method);
+
+  await seat(4).click();
   await expect(votes).toHaveText(`${before + 1} de voturi`, { timeout: 10_000 });
-  await page.getByRole('radio', { name: /^8,/ }).click();
+
+  const changed = answerTo('PUT');
+  await seat(8).click();
   await expect(page.getByText('Foarte bun')).toBeVisible();
-  await page.getByRole('radio', { name: /^8,/ }).click();
-  await expect(page.getByRole('radio', { name: /^8,/ })).not.toBeChecked();
+  expect((await changed).status()).toBe(200);
+  await page.reload();
+  await expect(seat(8)).toBeChecked();
+
+  const takenBack = answerTo('DELETE');
+  await seat(8).click();
+  await expect(seat(8)).not.toBeChecked();
+  expect((await takenBack).status()).toBe(204);
   await expect(votes).toHaveText(`${before} de voturi`, { timeout: 12_000 });
 });
 
