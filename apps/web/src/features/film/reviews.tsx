@@ -11,7 +11,7 @@ import { loginLink } from '@/shared/lib/login-link';
 import { SHARED_COPY_MS } from '@/shared/lib/ratings';
 import { plural } from '@/shared/lib/text';
 import { formatDate } from '@/shared/lib/time';
-import { myFilmKey, useMyFilm } from '@/shared/lib/use-my-film';
+import { keepMyFilm, myFilmKey, useMyFilm } from '@/shared/lib/use-my-film';
 import { useAccount } from '@/shared/lib/use-session';
 import { button, field } from '@/shared/ui/button';
 import { errorText } from '@/shared/ui/error-text';
@@ -127,6 +127,8 @@ function MyReview({ filmId }: { filmId: string }) {
         ? unwrap(api.DELETE('/api/v1/films/{id}/review', params))
         : unwrap(api.PUT('/api/v1/films/{id}/review', { ...params, body: { body } })),
     onSuccess: async (_, body) => {
+      const review = { body: body?.trim() ?? '', updatedAt: new Date().toISOString() };
+      await keepMyFilm(queries, account, filmId, { review: body === null ? null : review });
       setDraft(null);
       setPublished(body !== null);
       await queries.invalidateQueries({ queryKey: myFilmKey(account, filmId) });
