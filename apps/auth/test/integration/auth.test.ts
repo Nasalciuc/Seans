@@ -42,6 +42,7 @@ describe('auth', () => {
   let app: INestApplicationContext;
   let auth: GrpcClient<typeof AuthServiceService>;
   let refreshUrl: string;
+  const running: INestApplicationContext[] = [];
 
   /** One instance of the service. A deploy starts another one while this one still works. */
   const start = async (ADMIN_EMAILS: string) => {
@@ -60,6 +61,7 @@ describe('auth', () => {
       COOKIE_SECURE: 'false',
     });
     const instance = await createService(serviceOptions(config, testLogger));
+    running.push(instance);
     return { instance, grpc, refreshUrl: `http://127.0.0.1:${http}/auth/refresh` };
   };
 
@@ -84,7 +86,7 @@ describe('auth', () => {
 
   afterAll(async () => {
     auth?.close();
-    await app?.close();
+    await Promise.all(running.map((instance) => instance.close()));
     await mailbox.close();
     await broker.drop();
     await redis.del(SUSPEND_ROTATION_KEY);
@@ -379,7 +381,6 @@ describe('auth', () => {
       const next = await start(withoutChief);
       expect(await roleOf('chief@seans.test')).toBe('user');
       expect((await refresh(refreshToken, {}, next.refreshUrl)).status).toBe(401);
-      await next.instance.close();
     });
 
     it('does not keep the role by logging in for the first time at that very moment', async () => {
@@ -389,6 +390,9 @@ describe('auth', () => {
           $$ BEGIN PERFORM pg_advisory_xact_lock(1); RETURN NEW; END $$;
         CREATE TRIGGER wait BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION wait();
         SELECT pg_advisory_lock(1)`);
+      onTestFinished(async () => {
+        await db.query('SELECT pg_advisory_unlock_all(); DROP TRIGGER wait ON sessions');
+      });
       const waiting = async (count: number) => {
         const { rowCount } = await db.query('SELECT FROM pg_locks WHERE NOT granted');
         expect(rowCount).toBe(count);
@@ -402,8 +406,6 @@ describe('auth', () => {
       const { refreshToken } = await loggingIn;
       const next = await starting;
       expect((await refresh(refreshToken, {}, next.refreshUrl)).status).toBe(401);
-      await next.instance.close();
-      await db.query('DROP TRIGGER wait ON sessions');
     });
   });
 

@@ -11,15 +11,18 @@ const film = { filmId: 'f-1', slug: 'sintel', releaseAt: undefined, version: 1 }
 const rating = { filmId: 'f-1', votes: 7, average: 8, weighted: 7, version: 1 };
 
 describe('outbox', () => {
-  /** Connected to nothing, like a bus whose broker is down. */
-  const cutOff = new EventBus('amqp://127.0.0.1:1', 'sender', testLogger);
   const received: { id: string; slug: string; traceId: string | undefined }[] = [];
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let handle: DatabaseHandle<{ outbox: typeof outbox }>;
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
   let bus: EventBus;
-  /** The only service there is, and it takes nothing but films. */
-  let receiver: EventBus;
+  const open: EventBus[] = [];
+
+  const connectAs = (service: string, url = broker.url) => {
+    const created = new EventBus(url, service, testLogger);
+    open.push(created);
+    return created;
+  };
 
   beforeAll(async () => {
     database = await createTestDatabase();
@@ -40,9 +43,9 @@ describe('outbox', () => {
     await handle.db.execute(sql`TRUNCATE outbox`);
     received.length = 0;
     broker = await createTestBroker();
-    bus = new EventBus(broker.url, 'sender', testLogger);
-    receiver = new EventBus(broker.url, 'receiver', testLogger);
-    await receiver.subscribe(
+    bus = connectAs('sender');
+    // The only service there is, and it takes nothing but films.
+    await connectAs('receiver').subscribe(
       {
         'catalog.film.published': async ({ id, data, traceId }) => {
           received.push({ id, slug: data.slug, traceId });
@@ -52,11 +55,10 @@ describe('outbox', () => {
     );
   });
   afterEach(async () => {
-    await Promise.all([bus.close(), receiver.close()]);
+    await Promise.all(open.splice(0).map((connected) => connected.close()));
     await broker.drop();
   });
   afterAll(async () => {
-    await cutOff.close();
     await handle.pool.end();
     await database.drop();
   });
@@ -83,9 +85,8 @@ describe('outbox', () => {
     expect(await pending()).toBe(1);
     await eventually(async () => expect(received).toMatchObject([{ slug: 'sintel' }]));
 
-    const late = new EventBus(broker.url, 'late', testLogger);
     const votes: number[] = [];
-    await late.subscribe({
+    await connectAs('late').subscribe({
       'rating.film.updated': async ({ data }) => {
         votes.push(data.votes);
       },
@@ -94,7 +95,6 @@ describe('outbox', () => {
     await relay().publishBatch();
     expect(await pending()).toBe(0);
     await eventually(async () => expect(votes).toEqual([7]));
-    await late.close();
   });
 
   it('gets to the others however many wait in front of them', async () => {
@@ -142,6 +142,7 @@ describe('outbox', () => {
 
   it('keeps an event while the broker is down, and sends it after the lease runs out', async () => {
     await addToOutbox(handle.db, 'catalog.film.published', film);
+    const cutOff = connectAs('sender', 'amqp://127.0.0.1:1');
     await expect(relay(cutOff).publishBatch()).rejects.toThrow();
     expect(await pending()).toBe(1);
 
