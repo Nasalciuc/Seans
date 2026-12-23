@@ -1,4 +1,13 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { ReadThroughCache } from '../../src/cache.js';
 import { RateLimiter } from '../../src/rate-limit.js';
 import { createRedis } from '../../src/redis.js';
@@ -129,11 +138,27 @@ describe('ReadThroughCache', () => {
     expect(await redis.pttl(key)).toBeLessThan(await redis.pttl(`mark:${key}`));
   });
 
+  it('does not keep what took too long to load', async () => {
+    onTestFinished(() => void vi.useRealTimers());
+    const load = async () => {
+      vi.setSystemTime(Date.now() + 10_000);
+      return 'old';
+    };
+    expect(await cache.get(key, policy, load)).toBe('old');
+    expect(await cache.get(key, policy, async () => 'new')).toBe('new');
+  });
+
   it('gives the same shape the first time and from the cache', async () => {
-    const load = vi.fn().mockResolvedValue({ releaseAt: new Date(0), year: undefined });
+    const load = async () => ({
+      releaseAt: new Date(0),
+      year: undefined,
+      names: ['Ana', undefined],
+    });
     const fresh = await cache.get(key, policy, load);
-    expect(fresh).toStrictEqual({ releaseAt: '1970-01-01T00:00:00.000Z' });
+    expect(fresh).toStrictEqual({ releaseAt: '1970-01-01T00:00:00.000Z', names: ['Ana', null] });
     expect(await cache.get(key, policy, load)).toStrictEqual(fresh);
+    expectTypeOf(fresh.releaseAt).toEqualTypeOf<string>();
+    expectTypeOf(fresh.names).toEqualTypeOf<(string | null)[]>();
   });
 
   it('reads from the source when Redis is down', async () => {
