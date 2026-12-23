@@ -64,7 +64,7 @@ export const ro = {
     trailer: 'Trailerul',
     openLicence:
       'Film cu licență deschisă (CC BY), © Blender Foundation. Îl poți vedea și distribui liber.',
-    external: 'Pe {source}: {value} din {votes}',
+    external: 'Pe {source}: {value}, voturi: {votes}',
     reviews: 'Recenzii',
     series: 'serial',
   },
