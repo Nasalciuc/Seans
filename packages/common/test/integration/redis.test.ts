@@ -113,6 +113,13 @@ describe('ReadThroughCache', () => {
     expect(await cache.get(`${key}:other`, policy, async () => 'new')).toBe('old');
   });
 
+  it('keeps no value longer than the mark that can make it invalid', async () => {
+    const days = { ttlSeconds: 3 * 24 * 3600, staleSeconds: 24 * 3600 };
+    await cache.forget(key);
+    await cache.get(key, days, async () => 'value');
+    expect(await redis.pttl(key)).toBeLessThan(await redis.pttl(`mark:${key}`));
+  });
+
   it('gives the same shape the first time and from the cache', async () => {
     const load = vi.fn().mockResolvedValue({ releaseAt: new Date(0), year: undefined });
     const fresh = await cache.get(key, policy, load);
