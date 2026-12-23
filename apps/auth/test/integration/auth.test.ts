@@ -29,20 +29,25 @@ const now = () => Math.floor(Date.now() / 1000);
 const endOf = (issuedAt: number) => issuedAt + 30 * 24 * HOUR;
 
 describe('auth', () => {
+  /** Closed at the end, the last first, also when only a part of it could be opened. */
+  const opened = new AsyncDisposableStack();
+  afterAll(() => opened.disposeAsync());
   const keys = createTestKeys();
   const refreshSecret = 'r'.repeat(40);
   const accessTokens = new AccessTokenVerifier(keys.publicKey);
   const refreshTokens = new RefreshTokens(refreshSecret);
   const redis = createRedis(testUrls.redis, 'test', testLogger);
+  opened.defer(async () => {
+    await redis.del(SUSPEND_ROTATION_KEY);
+    redis.disconnect();
+  });
   const mail: OtpRequested[] = [];
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
-  let mailbox: EventBus;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let db: Client;
   let app: INestApplicationContext;
   let auth: GrpcClient<typeof AuthServiceService>;
   let refreshUrl: string;
-  const running: INestApplicationContext[] = [];
 
   /** One instance of the service. A deploy starts another one while this one still works. */
   const start = async (ADMIN_EMAILS: string) => {
@@ -61,18 +66,22 @@ describe('auth', () => {
       COOKIE_SECURE: 'false',
     });
     const instance = await createService(serviceOptions(config, testLogger));
-    running.push(instance);
+    opened.defer(() => instance.close());
     return { instance, grpc, refreshUrl: `http://127.0.0.1:${http}/auth/refresh` };
   };
 
   beforeAll(async () => {
     database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
+    opened.defer(database.drop);
     db = new Client({ connectionString: database.url });
     // The last test cuts every connection, this one as well.
     db.on('error', () => {});
+    opened.defer(() => db.end().catch(() => {}));
     await db.connect();
     broker = await createTestBroker();
-    mailbox = new EventBus(broker.url, 'mailbox', testLogger);
+    opened.defer(broker.drop);
+    const mailbox = new EventBus(broker.url, 'mailbox', testLogger);
+    opened.defer(() => mailbox.close());
     await mailbox.subscribe({
       'auth.otp.requested': async (event) => {
         mail.push(event.data);
@@ -82,17 +91,7 @@ describe('auth', () => {
     app = started.instance;
     refreshUrl = started.refreshUrl;
     auth = createGrpcClient(AuthServiceService, `127.0.0.1:${started.grpc}`);
-  });
-
-  afterAll(async () => {
-    auth?.close();
-    await Promise.all(running.map((instance) => instance.close()));
-    await mailbox.close();
-    await broker.drop();
-    await redis.del(SUSPEND_ROTATION_KEY);
-    redis.disconnect();
-    await db.end().catch(() => {});
-    await database.drop();
+    opened.defer(() => auth.close());
   });
 
   const newEmail = () => `${uniqueName('ana')}@seans.test`;
