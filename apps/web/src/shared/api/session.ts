@@ -95,10 +95,10 @@ export function dropToken(refused: string): void {
  * that is on its way ends first: afterwards it would bring the old cookies back.
  */
 export async function logIn(
-  verify: (signal: AbortSignal) => Promise<{ accessToken: string; expiresAt: string }>,
+  verify: () => Promise<{ accessToken: string; expiresAt: string }>,
 ): Promise<void> {
   await alone(SESSION, async () => {
-    const { accessToken, expiresAt } = await verify(AbortSignal.timeout(TIMEOUT_MS));
+    const { accessToken, expiresAt } = await verify();
     const account = getAccount() ?? '';
     remember({ value: accessToken, expiresAt: Date.parse(expiresAt), account });
   });

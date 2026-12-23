@@ -17,8 +17,6 @@ interface Toggle {
 }
 
 const TOGGLE = 'toggle-watchlist';
-/** The next change waits for this one, in every tab. */
-const TIMEOUT_MS = 20_000;
 
 export function useWatchlist() {
   const { locale } = useI18n();
@@ -45,10 +43,7 @@ export function useToggleWatchlist() {
       alone('watchlist', async () => {
         // It may have waited behind another one, and the person may have left.
         if (getAccount() !== account) throw new ApiError(401, 'login_required');
-        const request = {
-          params: { path: { id: filmId } },
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        };
+        const request = { params: { path: { id: filmId } } };
         await (add
           ? unwrap(personalApi.PUT('/api/v1/me/watchlist/{id}', request))
           : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', request)));
