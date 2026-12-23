@@ -33,6 +33,49 @@
   color-scheme: dark;
 }
 
+/*
+ * The lights go down slowly, but only when someone turns them off. The colours themselves change,
+ * in one place, and whatever is drawn with them keeps in step. If each element changed on its
+ * own, a text inside a link would be left behind, dark on dark.
+ */
+@property --bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --line {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+html[data-dimming] {
+  transition:
+    --bg 900ms ease,
+    --surface 900ms ease,
+    --ink 900ms ease,
+    --muted 900ms ease,
+    --line 900ms ease;
+}
+/* A button that also blends its colours by itself would be late. */
+html[data-dimming] * {
+  transition: none;
+}
+
 @theme inline {
   --color-*: initial;
   --color-bg: var(--bg);
@@ -89,14 +132,6 @@
     min-height: 100dvh;
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
-  }
-  /* The lights go down slowly, but only when someone turns them off. */
-  html[data-dimming],
-  html[data-dimming] * {
-    transition:
-      background-color 900ms ease,
-      color 900ms ease,
-      border-color 900ms ease;
   }
   :focus-visible {
     outline: 3px solid var(--accent);
@@ -180,11 +215,12 @@
   }
 }
 
+/* Nothing, not something very short: that would still change the texts one level per frame. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
   }
 }

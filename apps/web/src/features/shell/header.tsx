@@ -9,7 +9,7 @@ import { NavLink } from './nav-link';
 export function Header({ locale, t }: { locale: Locale; t: Messages }) {
   const { search } = t.client.header;
   return (
-    <header className="flex items-center gap-x-6 gap-y-3 py-5">
+    <header className="flex items-center gap-x-4 gap-y-3 py-5 md:gap-x-6">
       <Link
         href={`/${locale}`}
         className="flex items-baseline gap-1 font-display text-xl font-extrabold tracking-[-0.03em]"
@@ -26,7 +26,8 @@ export function Header({ locale, t }: { locale: Locale; t: Messages }) {
         <NavLink href={`/${locale}/top`}>{t.nav.top}</NavLink>
       </nav>
 
-      <div className="ml-auto flex items-center gap-2">
+      {/* On a phone the icons, not the space around them, end where the text ends. */}
+      <div className="-mr-3 ml-auto flex items-center gap-1 md:mr-0 md:gap-2">
         {/* A plain form: it finds films even before the scripts arrive. */}
         <search className="hidden lg:block">
           <form action={`/${locale}/cauta`}>

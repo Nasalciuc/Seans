@@ -128,6 +128,8 @@ export const ro = {
       remove: 'Șterge nota',
       countsLater: 'Nota ta e salvată. Intră în medie la {time}, când contul împlinește o oră.',
       saved: 'Votul tău e salvat și pleacă singur când revine legătura.',
+      savedForNow:
+        'Votul tău pleacă singur când revine legătura. Până atunci, ține pagina deschisă.',
       waitsForLogin: 'Nota te așteaptă aici. Intră în cont ca să fie numărată.',
       words: [
         'De neprivit',

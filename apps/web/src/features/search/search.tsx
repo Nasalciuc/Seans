@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useDeferredValue, useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { publicApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import type { Film } from '@/shared/api/types';
@@ -23,16 +23,28 @@ export function Search() {
   const asked = useSearchParams().get('q') ?? '';
   const [text, setText] = useState(asked);
   const [query, setQuery] = useState(asked.trim());
+  const written = useRef(asked);
 
   // Wait for a pause in typing, then keep the address in step with what is shown.
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = text.trim();
       setQuery(next);
+      written.current = next;
       history.replaceState(null, '', next ? `${path}?q=${encodeURIComponent(next)}` : path);
     }, PAUSE_MS);
     return () => clearTimeout(timer);
   }, [text, path]);
+
+  // And the other way round, when it was not us who changed it but a link on this very page.
+  useEffect(() => {
+    // The address bar itself: `asked` can be one step behind somebody who types fast.
+    const now = new URLSearchParams(location.search).get('q') ?? '';
+    if (now === written.current) return;
+    written.current = now;
+    setText(now);
+    setQuery(now.trim());
+  }, [asked]);
 
   const search = useQuery({
     queryKey: ['search', locale, query.toLowerCase()],
@@ -66,7 +78,7 @@ export function Search() {
           {films ? plural(locale, films.length, t.search.results) : t.search.hint}
         </p>
       </form>
-      {search.isError && <Empty title={errorText(search.error, t, locale)} />}
+      {search.isError && <Empty alert title={errorText(search.error, t, locale)} />}
       {films?.length === 0 && !search.isFetching && (
         <Empty title={fill(t.search.empty, { query })} text={t.search.emptyText} />
       )}
