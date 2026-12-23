@@ -1,0 +1,61 @@
+# Only the databases, the queue and the mailbox, for running the services from an editor:
+#
+#   pnpm infra && pnpm migrate && pnpm dev
+#
+# Passwords are the names of the roles, and every port is open to this computer only.
+name: seans-dev
+
+services:
+  postgres:
+    image: postgres:18.7-trixie
+    command: [postgres, -c, random_page_cost=1.1]
+    environment: { POSTGRES_HOST_AUTH_METHOD: trust }
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      {
+        test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres],
+        interval: 10s,
+        start_period: 60s,
+        start_interval: 1s,
+      }
+
+  redis-state:
+    image: valkey/valkey:9.1.4-trixie
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      &answers {
+        test: [CMD, valkey-cli, ping],
+        interval: 10s,
+        start_period: 30s,
+        start_interval: 1s,
+      }
+
+  redis-cache:
+    image: valkey/valkey:9.1.4-trixie
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck: *answers
+
+  rabbitmq:
+    image: rabbitmq:4.3.8
+    hostname: rabbitmq
+    ports: ["127.0.0.1:5672:5672"]
+    volumes: ["rabbitmq:/var/lib/rabbitmq"]
+    healthcheck:
+      {
+        test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity],
+        interval: 30s,
+        timeout: 15s,
+        start_period: 90s,
+        start_interval: 3s,
+      }
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+volumes:
+  postgres:
+  rabbitmq:
