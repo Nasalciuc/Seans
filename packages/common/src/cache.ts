@@ -3,14 +3,14 @@ import type { Logger } from './logger.js';
 import { cacheRequests } from './metrics.js';
 
 /**
- * A value after a trip through JSON. Dates come back as text, gaps in a list as null, and keys
+ * Plain data after a trip through JSON. Dates come back as text, gaps in a list as null, and keys
  * without a value not at all. Big integers cannot go: the first load that has one fails.
  */
 export type Stored<T> = T extends bigint
   ? never
   : T extends Date
     ? string
-    : T extends (infer Item)[]
+    : T extends readonly (infer Item)[]
       ? Stored<Item extends undefined ? null : Item>[]
       : T extends object
         ? StoredObject<T>
