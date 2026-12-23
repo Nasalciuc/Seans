@@ -9,6 +9,7 @@ import { logIn } from '@/shared/api/session';
 import { returnPath } from '@/shared/lib/login-link';
 import { fill, plural } from '@/shared/lib/text';
 import { useNow } from '@/shared/lib/use-now';
+import { useAccount } from '@/shared/lib/use-session';
 import { button, field } from '@/shared/ui/button';
 import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
@@ -25,8 +26,17 @@ interface Challenge {
 
 export function Login() {
   const { locale, t } = useI18n();
+  const router = useRouter();
+  const from = useSearchParams().get('dupa');
+  const isHere = Boolean(useAccount());
   const [email, setEmail] = useState('');
   const [challenge, setChallenge] = useState<Challenge | null>(null);
+
+  // Whoever is logged in has nothing to type here: they came for what is behind the login. The
+  // link that leads here can be pressed before the page has found out who is there.
+  useEffect(() => {
+    if (isHere && !challenge) router.replace(returnPath(locale, from ?? `/${locale}/cont`));
+  }, [isHere, challenge, router, locale, from]);
 
   const send = useMutation({
     mutationFn: (address: string) => {
