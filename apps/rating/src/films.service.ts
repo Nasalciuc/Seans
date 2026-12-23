@@ -9,10 +9,6 @@ import { eq, lt } from 'drizzle-orm';
 import { CONFIG, type Config } from './config.js';
 import { films } from './schema.js';
 
-/** Every vote asks, so on the night of a release the answer is kept at hand for a moment. */
-const REMEMBER_MS = 5000;
-const MAX_REMEMBERED = 10_000;
-
 interface KnownFilm {
   releaseAt: Date | null;
 }
@@ -27,9 +23,6 @@ interface KnownFilm {
 @Injectable()
 export class FilmsService implements OnModuleInit, OnApplicationShutdown {
   private readonly catalog: GrpcClient<typeof CatalogServiceService>;
-  private readonly recent = new Map<string, KnownFilm & { until: number }>();
-  /** How many came. An answer that was on its way when one came may be older than it. */
-  private announcements = 0;
 
   constructor(
     @InjectDb() private readonly db: Database,
@@ -64,18 +57,9 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
     }
   }
 
+  /** Read every time: another instance may have been the one that heard about a new date. */
   private async find(filmId: string): Promise<KnownFilm> {
-    const recent = this.recent.get(filmId);
-    if (recent && recent.until > Date.now()) return recent;
-    const { announcements } = this;
-    const film = (await this.known(filmId)) ?? (await this.ask(filmId));
-    if (announcements !== this.announcements) return film;
-    // A Map keeps insertion order: the first key is the oldest.
-    if (this.recent.size >= MAX_REMEMBERED) {
-      this.recent.delete(this.recent.keys().next().value ?? '');
-    }
-    this.recent.set(filmId, { ...film, until: Date.now() + REMEMBER_MS });
-    return film;
+    return (await this.known(filmId)) ?? (await this.ask(filmId));
   }
 
   private async known(filmId: string): Promise<KnownFilm | undefined> {
@@ -109,8 +93,5 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
         set: { releaseAt, announcedAt },
         setWhere: lt(films.announcedAt, announcedAt),
       });
-    // The other instances find out when they look into the table again.
-    this.announcements += 1;
-    this.recent.delete(filmId);
   }
 }
