@@ -19,6 +19,7 @@ const updateMeSchema = z.object({
     .trim()
     // Letters of any alphabet, but nothing invisible: a name must not imitate another one.
     .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'’-]{1,39}$/u)
+    .regex(/^\P{Default_Ignorable_Code_Point}+$/u)
     .optional(),
   locale: z.enum(['ro', 'ru']).optional(),
 });
