@@ -101,7 +101,21 @@ describe('outbox', () => {
     await addToOutbox(handle.db, 'catalog.film.published', film);
     const background = relay();
     background.start();
-    await eventually(async () => expect(received).toHaveLength(1), 1000);
+    try {
+      await eventually(async () => expect(received).toHaveLength(1), 1000);
+    } finally {
+      await background.stop();
+    }
+    // One of them was enough to know. The rest were not even taken.
+    const { rows } = await handle.db.execute(sql`SELECT FROM outbox WHERE locked_until IS NULL`);
+    expect([rows.length, await pending()]).toEqual([150, 250]);
+  });
+
+  it('stops after the batch in work, however many are left', async () => {
+    await handle.db.execute(sql`INSERT INTO outbox ("type", data)
+      SELECT 'catalog.film.published', '{"slug":"sintel"}' FROM generate_series(1, 350)`);
+    const background = relay();
+    background.start();
     await background.stop();
     expect(await pending()).toBe(250);
   });
