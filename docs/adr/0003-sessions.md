@@ -9,7 +9,8 @@ when it is older than a day: about one write a day for each device in use, and o
 its tabs renew at the same moment. If an already replaced token shows up again, the session was
 copied, so all of it is closed. During a release, rotation can be suspended with a switch in
 Valkey, which works only if it was given an expiry:
-`SET lever:auth:suspend-rotation 1 EX 3600`.
+`SET lever:auth:suspend-rotation 1 EX 3600`. Until it ends, no copy is noticed either: that
+happens only at a rotation.
 
 There are two exceptions, and in both the token before the current one is traded for the current
 one. For 60 seconds after a rotation, because two tabs can renew in the same second. And later, if
