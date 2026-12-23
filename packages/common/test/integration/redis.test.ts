@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { type AddressInfo, createServer } from 'node:net';
 import {
   afterAll,
   beforeEach,
@@ -18,6 +20,32 @@ const down = createRedis('redis://127.0.0.1:1', 'down', testLogger);
 afterAll(() => {
   redis.disconnect();
   down.disconnect();
+});
+
+describe('a connection', () => {
+  it('is replaced after it has gone silent', async () => {
+    let connections = 0;
+    let isSilent = false;
+    const server = createServer((socket) => {
+      const isFirst = ++connections === 1;
+      socket.on('error', () => {});
+      socket.on('data', (data) => {
+        const commands = String(data).match(/^\*\d+\r$/gm) ?? [];
+        if (!(isFirst && isSilent)) socket.write('+OK\r\n'.repeat(commands.length));
+      });
+    }).listen(0);
+    onTestFinished(() => void server.close());
+    await once(server, 'listening');
+
+    const { port } = server.address() as AddressInfo;
+    const client = createRedis(`redis://127.0.0.1:${port}`, 'silent', testLogger);
+    onTestFinished(() => client.disconnect());
+    expect(await client.get('key')).toBe('OK');
+    isSilent = true;
+    await expect(client.get('key')).rejects.toThrow('timed out');
+    await eventually(async () => expect(await client.get('key')).toBe('OK'));
+    expect(connections).toBe(2);
+  });
 });
 
 describe('RateLimiter', () => {
