@@ -125,6 +125,27 @@ describe('gRPC client', () => {
     await expect(hurried).rejects.toMatchObject({ reason: 'busy' });
     expect(deadlines).toHaveLength(1);
   });
+
+  it('does not try again if it wakes up too late', async () => {
+    const deadlineMs = 1000;
+    const beBusy = () => {
+      const end = Date.now() + deadlineMs;
+      while (Date.now() < end);
+    };
+    // The length of the pause is drawn right before it begins.
+    vi.spyOn(Math, 'random').mockImplementation(() => {
+      setImmediate(beBusy);
+      return 1;
+    });
+    onTestFinished(() => void vi.restoreAllMocks());
+    failures = [new DomainError('UNAVAILABLE', 'busy')];
+    deadlines.length = 0;
+    const answer = client.getMe({}, { retry: true, deadlineMs });
+    await expect(answer).rejects.toMatchObject({ reason: 'busy' });
+    // A second one would get here even now.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(deadlines).toHaveLength(1);
+  });
 });
 
 describe('replicas', () => {

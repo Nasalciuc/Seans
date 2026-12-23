@@ -180,6 +180,8 @@ export function createGrpcClient<S extends GrpcService>(
         const pause = 50 + Math.random() * 100;
         if (!retry || !unreachable || Date.now() + pause >= deadline) throw error;
         await sleep(pause);
+        // A busy process wakes up late, and even a call without any time left reaches the service.
+        if (Date.now() >= deadline) throw error;
         return call(method, request, identity, deadline);
       }
     },
