@@ -14,7 +14,9 @@ Valkey, which works only if it was given an expiry:
 There are two exceptions, and in both the token before the current one is traded for the current
 one. For 60 seconds after a rotation, because two tabs can renew in the same second. And later, if
 the token was signed in the very minute of the rotation: that is what `auth` hands out when the
-connection to the database breaks and it cannot find out whether the rotation was saved.
+connection to the database breaks and it cannot find out whether the rotation was saved. This
+second trade comes a day later. Until then the token is young, and a young token is not compared
+with anything.
 
 Closed sessions are the exception that has to be known everywhere. Each instance of `auth` keeps
 them in memory and asks Postgres for new ones every five seconds. If the database is down, the
