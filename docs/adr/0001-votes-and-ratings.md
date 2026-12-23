@@ -1,0 +1,21 @@
+# 1. A vote is one statement, and ratings are added up later
+
+**Problem.** Updating `film_stats` on every vote makes everyone who votes for the same film wait
+for the same row. On the evening of a release, that is one row for the whole audience. Reading the
+old vote first, then writing the new one, also counts a double click twice.
+
+**Decision.** A vote is a single statement. It upserts the row in `votes` and appends what changed
+to `vote_deltas`: minus one for the old value, plus one for the new. Postgres 18 can return `old`
+and `new` from the same upsert, so two clicks at the same moment cannot both believe they are
+first. Once a second, one instance takes an advisory lock, deletes the changes that are due and
+adds their sums to `film_stats`.
+
+**What it costs.** The average is up to a second old, plus what the page adds. The person sees
+their own vote at once, from their own data.
+
+**What else came for free.** A change has a due time. Votes of accounts younger than an hour are
+saved, but count when the account is an hour old, so a script gains nothing by making accounts.
+
+**How we know.** `apps/rating/test/integration`: 10,000 votes sent at once, with double clicks and
+changed minds, while three instances add up. The histogram comes out exactly as recounted from
+`votes`.

@@ -1,4 +1,150 @@
 # Seans
 
-A site where films have an hour, on a set of small services. The first version is in the open pull
-requests, to be read in order.
+A site where films have an hour. It shows this week's programme, counts down to the next premiere
+and opens ratings and reviews once the film is out. Behind it is a set of small services built for
+the moment when everyone arrives at once.
+
+![The programme: tonight's premiere, its hour and a countdown](docs/images/programme.png)
+
+<p>
+  <img src="docs/images/film-dark.png" width="640" alt="A film page with the lights off">
+  <img src="docs/images/phone.png" width="195" alt="The programme on a phone">
+</p>
+
+## Run it
+
+You need Docker, [Node 26](https://nodejs.org) and [pnpm 12](https://pnpm.io).
+
+```bash
+pnpm install
+pnpm start
+```
+
+- <http://localhost:8080> is the site.
+- <http://localhost:8025> is the mailbox where login codes arrive.
+- <http://localhost:8080/api/docs> is the API.
+
+`pnpm stop` turns it off. `docker compose down -v` also deletes the data. You need that second one
+if you delete `.secrets` or clone the repository again: the databases remember the old passwords.
+
+### Five minutes with it
+
+1. Open a film and rate it before logging in. The vote waits, you log in with the code from the
+   mailbox, and the vote leaves by itself. The average changes within a few seconds.
+2. Open the browser's tools, go offline and rate another film. Come back online.
+3. Search for `ceasornicrul`, without diacritics and with a typo, or for `последний трамвай`.
+4. Press the lamp. Switch to Russian.
+5. Stop something: `docker compose stop rating redis-cache rabbitmq`. The pages still open.
+
+## How it is built
+
+```mermaid
+flowchart LR
+  browser([Browser]) --> traefik[Traefik]
+  traefik -->|pages| web["web<br/>Next.js"]
+  traefik -->|/api| gateway["gateway<br/>REST"]
+  traefik -->|/auth/refresh| auth
+  web -->|public API| gateway
+  gateway -->|gRPC| auth
+  gateway -->|gRPC| users
+  gateway -->|gRPC| catalog
+  gateway -->|gRPC| rating
+  rating -->|is it out yet?| catalog
+  auth -. login code .-> mq{{RabbitMQ}}
+  rating -. new average .-> mq
+  mq -.-> notification --> smtp([Email])
+  mq -.-> catalog
+```
+
+| Service        | Owns                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------- |
+| `web`          | The pages. The same HTML for everyone, so a CDN can hold it.                           |
+| `gateway`      | The only public API. Checks tokens and limits, asks the services, adds the answers up. |
+| `auth`         | Accounts, one-time codes, sessions.                                                    |
+| `users`        | Names and languages.                                                                   |
+| `catalog`      | Films, the programme, search, import from TMDB.                                        |
+| `rating`       | Votes, averages, reviews, the list of films to see.                                    |
+| `notification` | Emails, each sent once.                                                                |
+
+NestJS 12 on Fastify, Next.js 16, TypeScript 7, Postgres 18 (one database per service), Valkey,
+RabbitMQ, Protobuf, Traefik. One repository with pnpm and Turborepo.
+
+### What happens to a vote
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant G as gateway
+  participant R as rating
+  participant P as Postgres
+  B->>B: write it down, show it at once
+  B->>G: PUT /films/{id}/vote
+  G->>R: PutVote
+  R->>P: one statement: the vote and what it changed
+  R-->>B: saved
+  loop once a second
+    R->>P: add up what changed
+  end
+  B->>G: has the average moved?
+  G-->>B: 8.1, 642 votes
+```
+
+Nobody waits for the row that holds the average, so a popular film does not slow its own voters
+down. The reasons for this and for five other choices are in [docs/adr](docs/adr/README.md).
+
+### If something is down
+
+| Stopped                   | What people notice                                                          |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `redis-cache`             | Nothing.                                                                    |
+| `redis-state`, `rabbitmq` | Nobody can log in. Those who are already in can vote and write.             |
+| `auth`                    | The same, until their access token expires. Then votes wait in the browser. |
+| `rating`                  | Films open with the last known average. Votes wait in the browser.          |
+| `catalog`                 | Pages already made stay up. New ones say that they could not load.          |
+
+## Tests
+
+```bash
+pnpm lint && pnpm typecheck && pnpm boundaries
+pnpm test                 # logic, and the rules about Docker Compose
+pnpm test:integration     # against real Postgres, Valkey, RabbitMQ and SMTP
+pnpm e2e                  # Chrome, against the running system
+```
+
+Some of the questions they answer:
+
+- 10,000 votes sent at once, with double clicks and changed minds: is the histogram exact?
+- An event arrives twice, or late: does anything change?
+- A replica is added while the others work: does it get its share?
+- Can anything except Traefik be reached from outside? Can a script in a review run?
+- Does an accessibility checker find anything, in both colour themes, on a laptop and on a phone?
+
+## Development
+
+```bash
+pnpm infra                   # databases, queue and mailbox only
+pnpm migrate && pnpm dev     # everything else from source, on http://localhost:3000
+pnpm seed
+```
+
+Real films: put a free token from [TMDB](https://www.themoviedb.org/settings/api) in
+`.secrets/tmdb_token`, then `docker compose restart catalog && docker compose run --rm tmdb 500`.
+
+On a server: `node tools/secrets.mjs`, the address of your mail provider in `.secrets/smtp_url`,
+then `SITE_URL=https://… ADMIN_EMAILS=… docker compose -f compose.yaml up -d --build`. It listens
+on port 8080 and expects something in front of it to handle HTTPS. Write the address of that
+something in `infra/traefik/traefik.yaml`, or every visitor will seem to come from the same place.
+
+## What is not here yet
+
+- **Watching films together.** The next phase: video services in Go, synchronized releases and
+  halls with seats.
+- **Certificates between services.** Inside the private network they trust each other.
+- **A second factor for administrators**, moderation of reviews, changing the email address.
+- **Traces and dashboards.** Every service has `/metrics` and logs in JSON; nothing collects them.
+
+## Credits
+
+The films with an open licence are by the [Blender Foundation](https://studio.blender.org), under
+CC BY. The others are invented. This product uses the TMDB API but is not endorsed or certified by
+TMDB. Fonts: Unbounded, Onest and JetBrains Mono, under the SIL Open Font License.
