@@ -28,10 +28,9 @@ export class RateLimiter {
   async hit(limit: Limit, subject: string): Promise<LimitResult> {
     const key = `rl:${limit.name}:${subject}`;
     try {
-      const [count, ttl] = (await this.redis.eval(HIT, 1, key, limit.windowSeconds * 1000)) as [
-        number,
-        number,
-      ];
+      // Redis takes only whole milliseconds. A window it refuses would never end.
+      const window = Math.round(limit.windowSeconds * 1000);
+      const [count, ttl] = (await this.redis.eval(HIT, 1, key, window)) as [number, number];
       if (count <= limit.max) return { allowed: true };
       rateLimited.inc({ limit: limit.name });
       return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(ttl / 1000)) };
