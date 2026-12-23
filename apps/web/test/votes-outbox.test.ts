@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError } from '../src/shared/api/error';
 import {
   type Ballot,
@@ -174,6 +174,38 @@ describe('two tabs', () => {
     one.keepVote(ANA, 'c', 9);
     for (const tab of [one, two]) {
       expect(['a', 'b', 'c'].map((filmId) => tab.pendingVote(ANA, filmId))).toEqual([7, 8, 9]);
+    }
+  });
+
+  it('know which vote came later, also when the clock is set back', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 18, 20) });
+    onTestFinished(() => void vi.useRealTimers());
+    const [one, two] = [await openTab(), await openTab()];
+    one.keepVote(ANA, 'a', 7);
+    const sent = one.lastBallot(ANA, 'a');
+    vi.setSystemTime(Date.UTC(2026, 11, 18, 19));
+    two.keepVote(ANA, 'a', 3);
+    if (sent) one.settleVote(ANA, sent);
+    expect(two.pendingVote(ANA, 'a')).toBe(3);
+
+    // Also if the later one was given by a visitor, who then turned out to be Ana.
+    vi.setSystemTime(Date.UTC(2026, 11, 18, 18));
+    one.keepVote(NOBODY, 'a', 9);
+    two.claimVotes(ANA);
+    expect(one.pendingVote(ANA, 'a')).toBe(9);
+  });
+
+  it('know which vote came later in the same millisecond', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const [one, two] = [await openTab(), await openTab()];
+    for (let i = 0; i < 20; i++) {
+      one.keepVote(ANA, 'a', 7);
+      const sent = one.lastBallot(ANA, 'a');
+      two.keepVote(ANA, 'a', 3);
+      if (sent) one.settleVote(ANA, sent);
+      expect(two.pendingVote(ANA, 'a')).toBe(3);
+      memory.clear();
     }
   });
 
