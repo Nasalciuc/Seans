@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
 
 /**
  * The rules that keep the system closed, checked where they are broken most easily: in a
@@ -11,10 +12,10 @@ import { parse } from 'yaml';
 interface Service {
   image: string;
   user?: string;
-  ports?: unknown[];
-  networks?: string[] | Record<string, unknown>;
-  volumes?: unknown[];
-  secrets?: (string | { source: string })[];
+  ports?: { host_ip?: string }[];
+  networks?: Record<string, unknown>;
+  volumes?: { source?: string }[];
+  secrets?: { source: string; target: string }[];
   environment?: Record<string, string>;
   read_only?: boolean;
   cap_drop?: string[];
@@ -26,29 +27,23 @@ interface Service {
 }
 interface Compose {
   services: Record<string, Service>;
-  networks?: Record<string, { internal?: boolean } | null>;
-  secrets?: Record<string, { file: string }>;
+  networks: Record<string, { internal?: boolean }>;
+  secrets: Record<string, unknown>;
 }
 
-const load = (name: string) =>
-  parse(readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'), {
-    merge: true,
-  }) as Compose;
+const root = new URL('../../', import.meta.url);
 
-/** As Compose puts two files together: maps are merged, lists grow, anything else is replaced. */
-function merge(base: unknown, added: unknown): unknown {
-  if (Array.isArray(base) && Array.isArray(added)) return [...base, ...added];
-  if (!isMap(base) || !isMap(added)) return added ?? base;
-  const names = new Set([...Object.keys(base), ...Object.keys(added)]);
-  return Object.fromEntries([...names].map((name) => [name, merge(base[name], added[name])]));
+/** What Compose makes of these files together: each thing is written in one way, and jobs count. */
+function read(...files: string[]): Compose {
+  const args = files.flatMap((file) => ['--file', file]);
+  args.push('--profile', '*', 'config', '--format', 'json');
+  return JSON.parse(execFileSync('docker', ['compose', ...args], { cwd: root, encoding: 'utf8' }));
 }
-const isMap = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const server = load('compose.yaml');
-/** What `pnpm start` runs: the same, and what the demo adds to it. */
-const demo = merge(server, load('compose.override.yaml')) as Compose;
-const local = load('compose.infra.yaml');
+const server = read('compose.yaml');
+/** What `pnpm start` runs. */
+const demo = read('compose.yaml', 'compose.override.yaml');
+const local = read('compose.infra.yaml');
 
 /** The services with a database of their own. */
 const OWNERS = ['auth', 'catalog', 'notification', 'rating', 'users'];
@@ -83,12 +78,8 @@ const EXACT_VERSION = /^(postgres:\d+|[\w./-]+:v?\d+\.\d+)\.\d+(-[a-z][\w-]*)?$/
 const ORDINARY_USER = /^(?!(root|0+)(:|$))\w/;
 
 const servicesOf = (compose: Compose) => Object.entries(compose.services);
-const networksOf = ({ networks = [] }: Service) =>
-  Array.isArray(networks) ? networks : Object.keys(networks);
-const secretsOf = ({ secrets = [] }: Service) =>
-  secrets.map((secret) => (typeof secret === 'string' ? secret : secret.source));
-const isOnlyForThisComputer = (port: unknown) =>
-  typeof port === 'string' && port.startsWith('127.0.0.1:');
+const networksOf = (service?: Service) => Object.keys(service?.networks ?? {});
+const isOnlyForThisComputer = (port: { host_ip?: string }) => port.host_ip === '127.0.0.1';
 
 describe.each([
   { where: 'on a server', system: server, guests: { outbound: [], tmdb_token: [] } },
@@ -113,7 +104,7 @@ describe.each([
   });
 
   it('every network is closed, except the way in and the way out', () => {
-    const open = Object.entries(system.networks ?? {}).filter(([, network]) => !network?.internal);
+    const open = Object.entries(system.networks).filter(([, network]) => !network.internal);
     expect(open.map(([name]) => name).toSorted()).toEqual(['outbound', 'public']);
     expect(membersOf('public')).toEqual(['traefik']);
     expect(membersOf('outbound')).toEqual(
@@ -123,22 +114,20 @@ describe.each([
 
   it('the databases are seen only by the services that own them', () => {
     const stores = ['postgres', 'rabbitmq', 'redis-cache'];
-    for (const name of stores) {
-      expect(networksOf(system.services[name] as Service), name).toEqual(['data']);
-    }
+    for (const name of stores) expect(networksOf(system.services[name]), name).toEqual(['data']);
     const migrations = OWNERS.map((name) => `${name}-migrate`);
     expect(membersOf('data')).toEqual([...OWNERS, ...migrations, ...stores].toSorted());
   });
 
   it('the site sees only Traefik and the public API', () => {
-    expect(networksOf(system.services.web as Service)).toEqual(['site']);
+    expect(networksOf(system.services.web)).toEqual(['site']);
     expect(membersOf('site')).toEqual(['gateway', 'traefik', 'web']);
   });
 
   it('each secret is read only by whoever needs it', () => {
-    const readers = Object.keys(system.secrets ?? {}).map((secret) => [
+    const readers = Object.keys(system.secrets).map((secret) => [
       secret,
-      namesOf((service) => secretsOf(service).includes(secret)),
+      namesOf(({ secrets = [] }) => secrets.some(({ source }) => source === secret)),
     ]);
     const token = { tmdb_token: ['catalog', ...guests.tmdb_token] };
     expect(Object.fromEntries(readers)).toEqual({ ...READERS, ...token });
@@ -150,18 +139,21 @@ describe.each([
     expect(service.security_opt).toContain('no-new-privileges:true');
     expect(service.mem_limit).toBeDefined();
     expect(service.privileged ?? service.network_mode ?? service.pid).toBeUndefined();
-    // Whoever holds it is root on the machine. It can be written in more than one way.
-    expect(JSON.stringify(service.volumes ?? [])).not.toContain('docker.sock');
+    // Whoever holds it is root on the machine.
+    expect(service.volumes?.map(({ source }) => source).join() ?? '').not.toContain('docker.sock');
     // Our own images say who they run as in the recipe, which is checked below.
     const isOurs = service.image.startsWith('seans/');
     if (service.user !== undefined || !isOurs) expect(service.user).toMatch(ORDINARY_USER);
   });
 
   it.each(servicesOf(system))('%s gets its secrets as files', (_name, service) => {
+    const files = (service.secrets ?? []).map(({ target }) =>
+      posix.resolve('/run/secrets', target),
+    );
+    expect(new Set(files).size, 'two secrets in the same place').toBe(files.length);
     for (const [variable, value] of Object.entries(service.environment ?? {})) {
       expect(value, `${variable} holds a password`).not.toMatch(/:\/\/[^/]*:[^/]*@/);
-      if (!variable.endsWith('_FILE')) continue;
-      expect(secretsOf(service)).toContain(value.replace('/run/secrets/', ''));
+      if (variable.endsWith('_FILE')) expect(files).toContain(value);
     }
   });
 });
@@ -174,7 +166,7 @@ describe('the databases for tests', () => {
 
 describe('images', () => {
   it('of ours run as an ordinary user', () => {
-    const recipe = readFileSync(new URL('../../infra/docker/Dockerfile', import.meta.url), 'utf8');
+    const recipe = readFileSync(new URL('infra/docker/Dockerfile', root), 'utf8');
     const stages = recipe.split(/^FROM /m).slice(1);
     /** The last word about it, here or in the stage this one is built on. */
     const userOf = (name: string): string | undefined => {
@@ -188,10 +180,10 @@ describe('images', () => {
     for (const target of ['service', 'web']) expect(userOf(target)).toMatch(ORDINARY_USER);
   });
 
-  const images = [demo, local]
+  const images = [server, demo, local]
     .flatMap((compose) => Object.values(compose.services))
     .map(({ image }) => image)
-    .filter((image) => image && !image.startsWith('seans/'));
+    .filter((image) => !image.startsWith('seans/'));
 
   it('are fixed to one exact version, the same everywhere', () => {
     const versions = new Map<string, Set<string>>();
