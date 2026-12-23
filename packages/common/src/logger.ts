@@ -1,9 +1,13 @@
 import type { LoggerService } from '@nestjs/common';
-import { type DestinationStream, type LogFn, type Logger, pino, stdTimeFunctions } from 'pino';
+import { type DestinationStream, type LogFn, pino, stdTimeFunctions } from 'pino';
 import { currentContext } from './context.js';
 import { redact } from './redact.js';
 
-export type { Logger } from 'pino';
+/**
+ * Entries and nothing else. Pino can also make child loggers, but what those repeat in every
+ * entry would not go through `redact`. The request id comes from the context anyway.
+ */
+export type Logger = Record<'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal', LogFn>;
 
 export interface LoggerOptions {
   service: string;
@@ -28,7 +32,7 @@ export function createLogger(
     serializers: { err: (err: unknown) => err },
     hooks: {
       // An entry without words of its own would borrow those of the error, as they are.
-      logMethod(this: Logger, args: Parameters<LogFn>, write: LogFn) {
+      logMethod(this: pino.Logger, args: Parameters<LogFn>, write: LogFn) {
         const [entry, ...words] = args as [unknown, ...unknown[]];
         const isSilent = typeof entry === 'object' && words.length === 0;
         write.apply(this, isSilent ? ([entry, ''] as unknown as Parameters<LogFn>) : args);

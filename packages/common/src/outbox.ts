@@ -1,7 +1,13 @@
 import { asc, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { Database, Executor } from './db.js';
-import { type EventBus, type EventData, type EventType, encodeEvent } from './events.js';
+import {
+  type EventBus,
+  type EventData,
+  type EventType,
+  encodeEvent,
+  NoQueueError,
+} from './events.js';
 import type { Logger } from './logger.js';
 import { outboxOldest } from './metrics.js';
 import { Periodic } from './periodic.js';
@@ -39,7 +45,8 @@ const KEEP_DAYS = 14;
  *
  * Rows are leased in one short transaction, published with no transaction open, then marked.
  * If the process dies in between, the lease runs out and the event is sent again: consumers
- * already tolerate duplicates.
+ * already tolerate duplicates. An event that no service takes yet waits here, and the others do
+ * not wait for it.
  */
 export class OutboxRelay {
   private readonly job: Periodic;
@@ -88,13 +95,17 @@ export class OutboxRelay {
     leased.sort((a, b) => (a.id < b.id ? -1 : 1));
 
     const published: string[] = [];
+    const notTaken = new Map<EventType, NoQueueError>();
     try {
-      for (const row of leased) {
-        await this.bus.publishEncoded(row.type, row.data, {
-          id: row.id,
-          occurredAt: row.occurredAt,
-        });
-        published.push(row.id);
+      for (const { id, type, data, occurredAt } of leased) {
+        if (notTaken.has(type)) continue;
+        try {
+          await this.bus.publishEncoded(type, data, { id, occurredAt });
+          published.push(id);
+        } catch (error) {
+          if (!(error instanceof NoQueueError)) throw error;
+          notTaken.set(type, error);
+        }
       }
     } finally {
       if (published.length > 0) {
@@ -104,6 +115,8 @@ export class OutboxRelay {
           .where(inArray(outbox.id, published));
       }
     }
+    const [problem] = notTaken.values();
+    if (problem) throw problem;
     return leased.length;
   }
 
