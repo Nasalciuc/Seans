@@ -28,10 +28,12 @@ services:
     # On a real site, the votes of a new account count after an hour.
     environment: { NEW_ACCOUNT_DELAY_SECONDS: "0" }
 
-  # Films, votes and reviews to look at. Running it again only moves the programme to today.
+  # Films, votes and reviews to look at. `pnpm start` runs it once the services are up; it is not
+  # one of them, or `up --wait` would wait for it to be healthy. Running it again only moves the
+  # programme to today.
   seed:
     <<: *container
-    restart: "no"
+    profiles: [seed]
     image: seans/seed:${TAG:-dev}
     build:
       context: .

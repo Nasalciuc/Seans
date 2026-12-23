@@ -9,7 +9,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "start": "node tools/secrets.mjs && docker compose up --build --detach --wait",
+    "start": "node tools/secrets.mjs && docker compose up --build --detach --wait && docker compose run --rm --build seed",
     "stop": "docker compose down",
     "infra": "docker compose -f compose.infra.yaml up --detach --wait",
     "dev": "turbo run dev",
