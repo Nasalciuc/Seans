@@ -2,7 +2,7 @@ import dns from 'node:dns';
 import * as grpc from '@grpc/grpc-js';
 import { Film, FilmKind } from '@seans/contracts/catalog';
 import { UsersServiceService } from '@seans/contracts/users';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { runInContext } from '../../src/context.js';
 import { DomainError } from '../../src/errors.js';
 import {
@@ -71,11 +71,11 @@ describe('gRPC client', () => {
     await expect(client.getMe({})).rejects.toMatchObject({ reason: 'tmdb_unavailable' });
 
     const nobody = createGrpcClient(UsersServiceService, '127.0.0.1:1');
+    onTestFinished(() => nobody.close());
     await expect(nobody.getMe({})).rejects.toMatchObject({
       code: 'UNAVAILABLE',
       reason: 'service_unavailable',
     });
-    nobody.close();
   });
 
   it.each(['{"cut', 'null', '[1]', '"text"'])('is not brought down by the details %s', (raw) => {
@@ -147,6 +147,7 @@ describe('replicas', () => {
     const client = createGrpcClient(UsersServiceService, `users.test:${port}`, {
       'grpc.dns_min_time_between_resolutions_ms': 50,
     });
+    onTestFinished(() => client.close());
     // Connections live so little here that a call can be refused by two of them in a row. The
     // gateway tries its reads once more, and so does this.
     const call = () => client.getMe({}, { retry: true });
@@ -165,7 +166,6 @@ describe('replicas', () => {
 
     served.clear();
     for (let i = 0; i < 100; i++) await call();
-    client.close();
     for (const host of HOSTS) expect(served.get(host), host).toBeGreaterThan(25);
   });
 });
