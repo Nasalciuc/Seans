@@ -28,6 +28,8 @@ interface KnownFilm {
 export class FilmsService implements OnModuleInit, OnApplicationShutdown {
   private readonly catalog: GrpcClient<typeof CatalogServiceService>;
   private readonly recent = new Map<string, KnownFilm & { until: number }>();
+  /** How many came. An answer that was on its way when one came may be older than it. */
+  private announcements = 0;
 
   constructor(
     @InjectDb() private readonly db: Database,
@@ -65,7 +67,9 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
   private async find(filmId: string): Promise<KnownFilm> {
     const recent = this.recent.get(filmId);
     if (recent && recent.until > Date.now()) return recent;
+    const { announcements } = this;
     const film = (await this.known(filmId)) ?? (await this.ask(filmId));
+    if (announcements !== this.announcements) return film;
     // A Map keeps insertion order: the first key is the oldest.
     if (this.recent.size >= MAX_REMEMBERED) {
       this.recent.delete(this.recent.keys().next().value ?? '');
@@ -87,9 +91,9 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
     const [film] = answer.films;
     if (!film) throw notFound('film_not_found');
     const releaseAt = film.releaseAt ?? null;
-    // An announcement that came in the meantime knows better.
     await this.db.insert(films).values({ filmId, releaseAt }).onConflictDoNothing();
-    return { releaseAt };
+    // An announcement that came in the meantime knows better.
+    return (await this.known(filmId)) ?? { releaseAt };
   }
 
   /** Announcements can come twice or out of order: only a newer one replaces what we know. */
@@ -103,6 +107,7 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
         setWhere: lt(films.announcedAt, announcedAt),
       });
     // The other instances find out when they look into the table again.
+    this.announcements += 1;
     this.recent.delete(filmId);
   }
 }

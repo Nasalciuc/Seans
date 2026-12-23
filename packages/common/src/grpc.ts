@@ -101,24 +101,29 @@ const DETAILS_KEY = 'error-details-bin';
 
 export function toGrpcStatus(error: DomainError): grpc.StatusObject {
   const metadata = new grpc.Metadata();
-  metadata.set(DETAILS_KEY, Buffer.from(JSON.stringify(error.details)));
+  if (Object.keys(error.details).length > 0) {
+    metadata.set(DETAILS_KEY, Buffer.from(JSON.stringify(error.details)));
+  }
   return { code: STATUS[error.code], details: error.reason, metadata };
 }
 
+/** `film_not_found`. What the library itself has to say, about the connection, is a sentence. */
+const REASON = /^[a-z0-9]+(_[a-z0-9]+)*$/;
+
 export function fromGrpcError(error: grpc.ServiceError): DomainError {
   const code = CODES.get(error.code) ?? 'INTERNAL';
-  const [details] = error.metadata?.get(DETAILS_KEY) ?? [];
-  if (details) return new DomainError(code, error.details, parseDetails(details));
-  // Without them it was not the service that answered, and the text is about the connection.
+  if (REASON.test(error.details)) return new DomainError(code, error.details, detailsOf(error));
   if (code === 'UNAVAILABLE') return new DomainError(code, 'service_unavailable');
   if (code === 'DEADLINE_EXCEEDED') return new DomainError(code, 'service_timeout');
   return new DomainError(code, 'internal');
 }
 
 /** Called deep inside the gRPC library: an exception here would end the process. */
-function parseDetails(raw: grpc.MetadataValue): ErrorDetails {
+function detailsOf({ metadata }: grpc.ServiceError): ErrorDetails {
   try {
-    return JSON.parse(raw.toString()) as ErrorDetails;
+    const details: unknown = JSON.parse(String(metadata.get(DETAILS_KEY)[0]));
+    const isRecord = typeof details === 'object' && details !== null && !Array.isArray(details);
+    return isRecord ? (details as ErrorDetails) : {};
   } catch {
     return {};
   }

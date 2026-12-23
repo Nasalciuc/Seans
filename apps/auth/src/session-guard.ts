@@ -7,7 +7,7 @@ import type { Redis } from '@seans/common/redis';
 import { and, gt } from 'drizzle-orm';
 import { sessions } from './schema.js';
 
-/** Set by hand before a release, with an expiry, so nobody can forget it on. */
+/** Set by hand before a release. It works only with an expiry, so nobody can forget it on. */
 export const SUSPEND_ROTATION_KEY = 'lever:auth:suspend-rotation';
 
 const POLL_MS = 5000;
@@ -67,9 +67,10 @@ export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
     this.readSince = new Date(startedAt - OVERLAP_MS);
     for (const [id, expiresAt] of this.closed) if (expiresAt < startedAt) this.closed.delete(id);
 
+    // Negative if it is not set, or if it was set without an end.
     this.suspended = await this.redis
-      .exists(SUSPEND_ROTATION_KEY)
-      .then((found) => found === 1)
+      .pttl(SUSPEND_ROTATION_KEY)
+      .then((left) => left > 0)
       .catch(() => this.suspended);
   }
 }

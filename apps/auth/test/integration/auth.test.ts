@@ -225,18 +225,28 @@ describe('auth', () => {
 
     it('never gives a cookie that outlives its session', async () => {
       const { refreshToken, identity } = await login();
-      const { ends } = await sessionRow(identity.sessionId);
-      expect(refreshTokens.verify(refreshToken)?.expiresAt).toBe(ends);
+      const { sessionId } = identity;
+      const endsIn = (time: string) =>
+        db.query(`UPDATE sessions SET expires_at = now() + $2::interval WHERE id = $1`, [
+          sessionId,
+          time,
+        ]);
+      const saved = await sessionRow(sessionId);
+      expect(refreshTokens.verify(refreshToken)?.expiresAt).toBe(saved.ends);
 
-      await db.query(`UPDATE sessions SET expires_at = now() + interval '1 day' WHERE id = $1`, [
-        identity.sessionId,
-      ]);
+      await endsIn('1 day');
       const dayOld = cookieFrom(identity, 0, 25);
       // The rotation, and then the tab that was late for it.
-      for (const response of [await refresh(dayOld), await refresh(dayOld)]) {
-        const token = refreshTokens.verify(newRefreshToken(response) ?? '');
-        expect(token?.expiresAt).toBe((await sessionRow(identity.sessionId)).ends);
+      for (const _ of ['rotation', 'late']) {
+        const token = refreshTokens.verify(newRefreshToken(await refresh(dayOld)) ?? '');
+        expect(token?.expiresAt).toBe((await sessionRow(sessionId)).ends);
       }
+
+      // Another tab was given a token that ends later, and was faster to save it: that end stays.
+      await endsIn('31 days');
+      const { ends } = await sessionRow(sessionId);
+      expect(newRefreshToken(await refresh(dayOld))).toBeDefined();
+      expect((await sessionRow(sessionId)).ends).toBe(ends);
     });
 
     it('does not take a rotation whose answer was lost for a theft', async () => {
@@ -268,15 +278,16 @@ describe('auth', () => {
       expect((await refresh(first ?? '')).status).toBe(401);
     });
 
-    it('does not rotate while the lever is on', async () => {
+    it('does not rotate while the lever is on, and does not let anyone forget it on', async () => {
       const { identity } = await login();
       const dayOld = cookieFrom(identity, 0, 25);
       await redis.set(SUSPEND_ROTATION_KEY, '1', 'EX', 60);
       await app.get(SessionGuard).poll();
       expect(newRefreshToken(await refresh(dayOld))).toBeUndefined();
-      await redis.del(SUSPEND_ROTATION_KEY);
+      await redis.set(SUSPEND_ROTATION_KEY, '1');
       await app.get(SessionGuard).poll();
       expect(newRefreshToken(await refresh(dayOld))).toBeDefined();
+      await redis.del(SUSPEND_ROTATION_KEY);
     });
 
     it('answers only our own site', async () => {
@@ -386,6 +397,7 @@ describe('auth', () => {
   it('keeps refreshing with the database gone', async () => {
     const { refreshToken, identity } = await login();
     const dayOld = cookieFrom(identity, 0, 25);
+    const expiresAt = refreshTokens.verify(dayOld)?.expiresAt;
     const admin = new Client({ connectionString: testUrls.postgres });
     await admin.connect();
     const name = new URL(database.url).pathname.slice(1);
@@ -397,7 +409,7 @@ describe('auth', () => {
       expect((await refresh(refreshToken)).status).toBe(200);
       // The rotation waits for tomorrow, with the same generation and the same end.
       const postponed = refreshTokens.verify(newRefreshToken(await refresh(dayOld)) ?? '');
-      expect(postponed).toMatchObject({ generation: 0, expiresAt: endOf(now() - 25 * HOUR) });
+      expect(postponed).toMatchObject({ generation: 0, expiresAt });
       expect(postponed?.issuedAt).toBeGreaterThan(now() - HOUR);
 
       // Whoever could not log out keeps the cookie, to try again.

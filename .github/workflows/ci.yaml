@@ -61,12 +61,6 @@ jobs:
     name: Integration tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/postgres
-      TEST_REDIS_URL: redis://127.0.0.1:6379
-      TEST_RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672
-      TEST_SMTP_URL: smtp://127.0.0.1:1025
-      TEST_MAILPIT_URL: http://127.0.0.1:8025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

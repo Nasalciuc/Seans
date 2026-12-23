@@ -55,6 +55,15 @@ export class PermanentError extends Error {
   override readonly name = 'PermanentError';
 }
 
+/** The services that will take it have never started, so none of their queues exists. */
+export class NoQueueError extends Error {
+  override readonly name = 'NoQueueError';
+
+  constructor(type: EventType) {
+    super(`no queue takes ${type} yet`);
+  }
+}
+
 /* ----------------------------------------------------------------- bus -- */
 
 const EXCHANGE = 'seans.events';
@@ -165,8 +174,7 @@ export class EventBus {
         persistent: true,
         mandatory: true,
       });
-      // The consumer has never started, so its queue does not exist. Later it will.
-      if (message.returned) throw new Error(`no queue takes ${type} yet`);
+      if (message.returned) throw new NoQueueError(type);
       eventsPublished.inc({ type, outcome: 'ok' });
     } catch (error) {
       eventsPublished.inc({ type, outcome: 'failed' });
