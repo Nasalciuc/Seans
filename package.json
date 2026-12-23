@@ -10,14 +10,17 @@
   },
   "scripts": {
     "infra": "docker compose -f compose.infra.yaml up --detach --wait",
+    "dev": "turbo run dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "boundaries": "depcruise --config .dependency-cruiser.mjs packages",
+    "boundaries": "depcruise --config .dependency-cruiser.mjs apps packages",
     "test": "turbo run test",
     "test:integration": "turbo run test:integration --concurrency=1",
-    "gen": "turbo run gen"
+    "gen": "turbo run gen",
+    "migrate": "turbo run migrate --concurrency=1",
+    "secrets": "node tools/secrets.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

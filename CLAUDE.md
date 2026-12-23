@@ -6,11 +6,15 @@ the interface is in Romanian and Russian.
 ## Commands
 
 ```bash
+pnpm secrets           # once: keys and passwords, in .secrets
+pnpm infra             # only databases, queue and mailbox
+pnpm migrate && pnpm dev   # the services, from source
+
 pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every commit
-pnpm infra             # databases, queue and mailbox, for the next line
-pnpm test:integration  # with the TEST_* variables from .github/workflows/ci.yaml
+pnpm test:integration  # needs `pnpm infra` and the TEST_* variables from .github/workflows/ci.yaml
 
 pnpm gen               # after a change in packages/contracts/proto
+pnpm --filter @seans/auth db:generate   # after a change in a service's schema.ts
 ```
 
 ## Rules that hold the system together
@@ -23,6 +27,8 @@ pnpm gen               # after a change in packages/contracts/proto
 - Identity comes from gRPC metadata, set by the gateway. Never from a request body.
 - No HTML depends on who is logged in. Personal data is fetched by the browser.
 - A change in a contract must work with the previous version still running.
+- A new secret goes into `tools/secrets.mjs` and the Zod schema of the service, and is read from
+  a file.
 
 `pnpm boundaries` and `buf breaking` check what can be checked. If one of them fails, the rule is
 probably right.
@@ -31,6 +37,8 @@ probably right.
 
 - `packages/common`: what every service does the same way (configuration, logs, metrics, gRPC,
   events, cache, limits, shutdown). Look here before writing a helper.
+- `apps/<service>/src`: `config.ts`, `schema.ts` and `*.repository.ts` (SQL), `*.service.ts`
+  (decisions), `*.controller.ts` (the door, thin).
 
 ## Style
 
