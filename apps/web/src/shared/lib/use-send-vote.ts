@@ -2,6 +2,7 @@
 
 import {
   type MutationState,
+  type QueryClient,
   useMutation,
   useMutationState,
   useQueryClient,
@@ -10,44 +11,56 @@ import { personalApi } from '../api/browser';
 import { unwrap } from '../api/error';
 import { getAccount } from '../api/session';
 import type { MyFilmState } from '../api/types';
+import { alone } from './alone';
 import { watchRating } from './ratings';
 import { myFilmKey } from './use-my-film';
 import { useAccount } from './use-session';
-import { pendingVote, settleVote, type Vote } from './votes-outbox';
+import { lastBallot, settleVote, type Vote } from './votes-outbox';
 
 /** `countsAt` is set for a new account: its votes join the average an hour later. */
 interface Saved {
   owner: string;
-  vote: Vote;
   countsAt: string | null;
 }
 
 const VOTES = 'vote';
+/** The next vote waits for this one, in every tab. */
+const TIMEOUT_MS = 20_000;
 
 /**
- * Takes the vote out of the outbox at the last moment. It waits for its turn behind others, and
- * until then the person can change it, take it back or leave.
+ * One at a time in all tabs, so the last press is also the last to arrive. The vote is taken out
+ * of the outbox only when its turn comes: until then the person can change it, take it back or
+ * leave.
  */
-async function send(filmId: string): Promise<Saved | null> {
-  const owner = getAccount();
-  const vote = pendingVote(owner, filmId);
-  if (!owner || vote === undefined) return null;
-  try {
-    return { owner, vote, countsAt: await put(filmId, vote) };
-  } catch (error) {
-    settleVote(owner, filmId, vote, error);
-    throw error;
-  }
-}
+const send = (queries: QueryClient, filmId: string): Promise<Saved | null> =>
+  alone('votes', async () => {
+    const owner = getAccount();
+    const ballot = lastBallot(owner, filmId);
+    if (!owner || !ballot) return null;
+    const { vote } = ballot;
+    try {
+      const countsAt = await put(filmId, vote);
+      const saved = (state?: MyFilmState) => state && { ...state, vote };
+      queries.setQueryData<MyFilmState>(myFilmKey(owner, filmId), saved);
+      settleVote(owner, ballot);
+      return { owner, countsAt };
+    } catch (error) {
+      settleVote(owner, ballot, error);
+      throw error;
+    }
+  });
 
 async function put(filmId: string, vote: Vote): Promise<string | null> {
-  const params = { params: { path: { id: filmId } } };
+  const request = {
+    params: { path: { id: filmId } },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  };
   if (vote === null) {
-    await unwrap(personalApi.DELETE('/api/v1/films/{id}/vote', params));
+    await unwrap(personalApi.DELETE('/api/v1/films/{id}/vote', request));
     return null;
   }
   const body = { value: vote };
-  return (await unwrap(personalApi.PUT('/api/v1/films/{id}/vote', { ...params, body }))).countsAt;
+  return (await unwrap(personalApi.PUT('/api/v1/films/{id}/vote', { ...request, body }))).countsAt;
 }
 
 /** The only way a vote leaves this browser, whoever sends it: the film page or the outbox. */
@@ -56,17 +69,13 @@ export function useSendVote() {
   const account = useAccount();
   return useMutation({
     mutationKey: [VOTES, account],
-    // One at a time and in order, so the last press is also the last to arrive.
+    // The order inside this tab, also in a browser without locks.
     scope: { id: VOTES },
-    mutationFn: send,
+    mutationFn: (filmId: string) => send(queries, filmId),
     onSuccess: async (saved, filmId) => {
       if (!saved) return;
-      const { owner, vote, countsAt } = saved;
-      const queryKey = myFilmKey(owner, filmId);
-      queries.setQueryData<MyFilmState>(queryKey, (state) => state && { ...state, vote });
-      settleVote(owner, filmId, vote);
-      if (countsAt === null) void watchRating(queries, filmId);
-      await queries.invalidateQueries({ queryKey });
+      if (saved.countsAt === null) void watchRating(queries, filmId);
+      await queries.invalidateQueries({ queryKey: myFilmKey(saved.owner, filmId) });
     },
   });
 }

@@ -32,8 +32,8 @@ const onBehalfOfThePerson: Middleware = {
     const token = await getToken();
     // It was somebody else's request if another account is here by now.
     if (!token || getAccount() !== before.account) return response;
-    const { url, method, headers } = request;
-    const retry = new Request(url, { method, headers, body: before.body || null });
+    const { url, method, headers, signal } = request;
+    const retry = new Request(url, { method, headers, signal, body: before.body || null });
     retry.headers.set('authorization', `Bearer ${token}`);
     return fetch(retry);
   },

@@ -1,13 +1,14 @@
 'use client';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { ClientMessages, Locale } from '@/i18n';
 import { ApiError } from '@/shared/api/error';
 import { backoff } from '@/shared/lib/backoff';
+import { mine } from '@/shared/lib/use-my-film';
 import { useSendVote } from '@/shared/lib/use-send-vote';
 import { useAccount } from '@/shared/lib/use-session';
-import { claimVotes, sendPendingVotes } from '@/shared/lib/votes-outbox';
+import { claimVotes, sendPendingVotes, subscribeToOtherTabs } from '@/shared/lib/votes-outbox';
 import { I18nProvider } from '@/shared/ui/i18n';
 
 const SEND_AGAIN_MS = 20_000;
@@ -53,7 +54,17 @@ export function Providers({
 /** Sends the votes that are waiting, as soon as there is someone to send them for. */
 function PendingVotes() {
   const account = useAccount();
+  const queries = useQueryClient();
   const { mutateAsync } = useSendVote();
+
+  // What another tab has sent is saved by now, and what this one knows about that film is old.
+  useEffect(
+    () =>
+      subscribeToOtherTabs(
+        () => void queries.invalidateQueries({ queryKey: mine(account, 'film') }),
+      ),
+    [account, queries],
+  );
 
   useEffect(() => {
     if (!account) return;

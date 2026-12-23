@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/shared/api/error';
 import {
+  type Ballot,
   claimVotes,
   keepVote,
+  lastBallot,
   pendingVote,
   sendPendingVotes,
   settleVote,
@@ -12,8 +14,13 @@ import {
 
 const memory = new Map<string, string>();
 const storage = {
+  get length() {
+    return memory.size;
+  },
+  key: (i: number) => [...memory.keys()][i] ?? null,
   getItem: (key: string) => memory.get(key) ?? null,
   setItem: (key: string, value: string) => void memory.set(key, value),
+  removeItem: (key: string) => void memory.delete(key),
 };
 vi.stubGlobal('localStorage', storage);
 beforeEach(() => memory.clear());
@@ -22,16 +29,22 @@ const ANA = 'ana';
 const ION = 'ion';
 const NOBODY = null;
 
+const ballot = (owner: string, filmId: string): Ballot => {
+  const found = lastBallot(owner, filmId);
+  if (!found) throw new Error(`no vote for ${filmId}`);
+  return found;
+};
+
 /** Sends as the page does: what is pending at that moment, and the answer is settled at once. */
 const sender = (owner: string, answer: (filmId: string) => unknown = () => undefined) => {
   const sent: [string, unknown][] = [];
   const send = async (filmId: string) => {
-    const vote = pendingVote(owner, filmId);
-    if (vote === undefined) return;
-    sent.push([filmId, vote]);
+    const taken = lastBallot(owner, filmId);
+    if (!taken) return;
+    sent.push([filmId, taken.vote]);
     await Promise.resolve();
     const error = answer(filmId);
-    settleVote(owner, filmId, vote, error);
+    settleVote(owner, taken, error);
     if (error) throw error;
   };
   return { sent, send };
@@ -75,8 +88,9 @@ describe('votes waiting to be sent', () => {
 
   it('does not lose a vote changed while the old one was on its way', () => {
     keepVote(ANA, 'a', 7);
+    const sent = ballot(ANA, 'a');
     keepVote(ANA, 'a', 3);
-    settleVote(ANA, 'a', 7);
+    settleVote(ANA, sent);
     expect(pendingVote(ANA, 'a')).toBe(3);
   });
 
@@ -85,7 +99,7 @@ describe('votes waiting to be sent', () => {
     const { sent, send } = sender(ANA, (filmId) => {
       if (filmId === 'a') {
         keepVote(ANA, 'b', 2);
-        settleVote(ANA, 'c', 7);
+        settleVote(ANA, ballot(ANA, 'c'));
       }
     });
     await sendPendingVotes(ANA, send);
@@ -118,7 +132,7 @@ describe('votes waiting to be sent', () => {
     const listener = vi.fn();
     const stop = subscribeToVotes(listener);
     keepVote(ANA, 'a', 7);
-    settleVote(ANA, 'a', 7);
+    settleVote(ANA, ballot(ANA, 'a'));
     expect(listener).toHaveBeenCalledTimes(2);
     stop();
     keepVote(ANA, 'a', 8);
@@ -133,17 +147,55 @@ describe('votes waiting to be sent', () => {
 
     const listener = vi.fn();
     const stop = subscribeToVotes(listener);
-    tab.dispatchEvent(changed('seans.votes'));
+    tab.dispatchEvent(changed('seans.vote/ana/a/1-x'));
     tab.dispatchEvent(changed('seans.theme'));
     expect(listener).toHaveBeenCalledTimes(1);
     stop();
-    tab.dispatchEvent(changed('seans.votes'));
+    tab.dispatchEvent(changed('seans.vote/ana/a/1-x'));
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('survives storage full of nonsense', () => {
-    memory.set('seans.votes', '{oops');
+    memory.set('seans.vote/ana/a/1-x', '{oops');
     expect(pendingVote(ANA, 'a')).toBeUndefined();
+  });
+});
+
+describe('two tabs', () => {
+  const openTab = async () => {
+    vi.resetModules();
+    return import('../src/shared/lib/votes-outbox');
+  };
+
+  it('do not overwrite each other’s votes', async () => {
+    const [one, two] = [await openTab(), await openTab()];
+    one.keepVote(ANA, 'a', 7);
+    two.keepVote(ANA, 'b', 8);
+    one.keepVote(ANA, 'c', 9);
+    for (const tab of [one, two]) {
+      expect(['a', 'b', 'c'].map((filmId) => tab.pendingVote(ANA, filmId))).toEqual([7, 8, 9]);
+    }
+  });
+
+  it('let the later vote win, whoever sent the other one', async () => {
+    const [one, two] = [await openTab(), await openTab()];
+    // What the second tab writes at the same moment, before it hears about the first.
+    one.keepVote(ANA, 'a', 7);
+    const first = [...memory];
+    const sent = one.lastBallot(ANA, 'a');
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    two.keepVote(ANA, 'a', 3);
+    for (const [key, value] of first) memory.set(key, value);
+
+    expect(one.pendingVote(ANA, 'a')).toBe(3);
+    if (sent) one.settleVote(ANA, sent);
+    expect(two.pendingVote(ANA, 'a')).toBe(3);
+
+    // And once the later one is saved, the earlier one must not go after it.
+    for (const [key, value] of first) memory.set(key, value);
+    const last = two.lastBallot(ANA, 'a');
+    if (last) two.settleVote(ANA, last);
+    expect(memory.size).toBe(0);
   });
 });
 
@@ -162,9 +214,13 @@ describe('a browser that does not let us write', () => {
     expect([pendingVote(NOBODY, 'a'), pendingVote(NOBODY, 'b')]).toEqual([5, 8]);
     expect(votesOutlivePage()).toBe(false);
 
+    // What other tabs write is still seen, and the vote is not lost when somebody logs in.
+    memory.set('seans.vote/ana/c/1-x', '4');
+    claimVotes(ANA);
+    expect(['a', 'b', 'c'].map((filmId) => pendingVote(ANA, filmId))).toEqual([5, 8, 4]);
+
     storage.setItem = setItem;
-    keepVote(NOBODY, 'c', 1);
+    for (const filmId of ['a', 'b']) settleVote(ANA, ballot(ANA, filmId));
     expect(votesOutlivePage()).toBe(true);
-    expect(memory.get('seans.votes')).toContain('"b":8');
   });
 });
