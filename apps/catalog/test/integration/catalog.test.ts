@@ -140,6 +140,17 @@ describe('catalog', () => {
       expect((await catalog.getFilm({ locale: 'ro', slug })).film?.film?.year).toBe(2021);
     });
 
+    it('removes what an updated film no longer has', async () => {
+      const slug = 'doar-text';
+      const posterUrl = 'https://image.tmdb.org/t/p/w780/a.jpg';
+      await add({ slug, posterUrl, trailerYoutubeId: 'aaaaaaaaaaa' });
+      const read = async () => (await catalog.getFilm({ locale: 'ro', slug })).film;
+      expect(await read()).toMatchObject({ film: { posterUrl }, trailerYoutubeId: 'aaaaaaaaaaa' });
+      await catalog.upsertFilm(filmInput({ slug }), admin);
+      const film = await read();
+      expect([film?.film?.posterUrl, film?.trailerYoutubeId]).toEqual([undefined, undefined]);
+    });
+
     it('hides a film until it is published, then tells everyone', async () => {
       const slug = 'in-pregatire';
       const { filmId } = await catalog.upsertFilm(filmInput({ slug }), admin);
@@ -251,6 +262,14 @@ describe('catalog', () => {
       await expect(list({ cursor: 'eyJhIjoxfQ' })).rejects.toMatchObject({ reason: 'bad_cursor' });
     });
 
+    it('takes a film off the list of those to come as soon as it is out', async () => {
+      const filmId = await add({ slug: 'chiar-acum' }, new Date(Date.now() + 700));
+      const ahead = async () => (await list({ upcomingOnly: true })).films.map(({ id }) => id);
+      expect(await ahead()).toContain(filmId);
+      // The list is in the cache now, from before the premiere.
+      await eventually(async () => expect(await ahead()).not.toContain(filmId), 1500);
+    });
+
     it('shows the programme in order, and only what is inside the window', async () => {
       const day = (n: number) => new Date(Date.UTC(2027, 5, n, 18));
       await add({ slug: 'program-3' }, day(3));
@@ -263,8 +282,8 @@ describe('catalog', () => {
     it('takes a newer rating and ignores an older one that arrives late', async () => {
       const filmId = await add({ slug: 'votat' });
       const rating = { filmId, average: 8, weighted: 7 };
-      await deliver(bus, 'rating.film.updated', { ...rating, votes: 20, version: 2 });
-      await deliver(bus, 'rating.film.updated', { ...rating, votes: 10, version: 1 });
+      await deliver(bus, 'catalog', 'rating.film.updated', { ...rating, votes: 20, version: 2 });
+      await deliver(bus, 'catalog', 'rating.film.updated', { ...rating, votes: 10, version: 1 });
       const { films } = await catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
       expect(films[0]?.rating?.votes).toBe(20);
     });

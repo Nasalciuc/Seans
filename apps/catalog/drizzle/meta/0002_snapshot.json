@@ -1,6 +1,6 @@
 {
-  "id": "e77369b1-95fa-47b9-be43-0fb6b9383f0b",
-  "prevId": "bc4b547f-afb5-4ddb-92bd-ec686ff32fde",
+  "id": "a53d23b7-91e6-41c9-b9b5-e621ed0e2c6c",
+  "prevId": "228749a9-d9f0-4845-af7b-662301347b93",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -547,6 +547,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "trace_id": {
+          "name": "trace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "occurred_at": {
           "name": "occurred_at",

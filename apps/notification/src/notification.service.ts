@@ -37,9 +37,9 @@ export class NotificationService implements OnModuleInit, OnApplicationShutdown 
 
   /**
    * The same event twice is one email, even when two instances get it at the same moment: the
-   * email is claimed first, then sent with no transaction open. If the process dies after
-   * sending and before saving that it did, the person gets a second copy: for a login code that
-   * is the better mistake.
+   * email is claimed first, then sent with no transaction open. SMTP leaves one gap: if the process
+   * dies between sending and saving that it did, or stands still for longer than its claim, the
+   * person gets a second copy. For a login code that is the better mistake.
    */
   private async sendCode({ id, data }: EventEnvelope<'auth.otp.requested'>): Promise<void> {
     const { email, code, locale, expiresAt } = data;
@@ -51,7 +51,7 @@ export class NotificationService implements OnModuleInit, OnApplicationShutdown 
       return;
     }
     try {
-      await this.mailer.send(otpMail(email, code, locale));
+      await this.mailer.send(id, otpMail(email, code, locale));
     } catch (error) {
       // If this fails too, the claim runs out by itself.
       await this.giveUp(id, claim).catch(() => {});
