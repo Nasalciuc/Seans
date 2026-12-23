@@ -28,7 +28,9 @@ const chisinau = new Intl.DateTimeFormat('sv-SE', {
 });
 
 function releaseAt([days, time]: [number, string]): Date {
-  const day = chisinau.format(Date.now() + days * 24 * 60 * 60 * 1000).slice(0, 10);
+  // Days of the calendar, not blocks of 24 hours: twice a year one of them is longer or shorter.
+  const today = Date.parse(chisinau.format(Date.now()).slice(0, 10));
+  const day = new Date(today + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   // Take the time as if it were UTC, then see how far off a clock in Chișinău would be.
   const guess = new Date(`${day}T${time}:00Z`);
   const shown = new Date(`${chisinau.format(guess).replace(' ', 'T')}Z`);
