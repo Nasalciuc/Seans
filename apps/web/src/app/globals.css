@@ -89,6 +89,9 @@ html[data-dimming] * {
   --font-sans: var(--font-onest);
   --font-digits: var(--font-jetbrains);
 
+  /* From here on the menu fits in the header, also in Russian. Below, it is at the bottom. */
+  --breakpoint-menu: 53rem;
+
   --radius-field: 6px;
   --radius-ticket: 14px;
 
