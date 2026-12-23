@@ -16,6 +16,7 @@ vi.stubGlobal('fetch', async (input: Request | string) => {
   const request = typeof input === 'string' ? new Request(input, { method: 'POST' }) : input;
   const { pathname } = new URL(request.url);
   if (pathname === '/auth/refresh') {
+    await renewal;
     const accessToken = `token-${++renewals}`;
     return Response.json({ accessToken, expiresAt: new Date(Date.now() + 900_000) });
   }
@@ -25,6 +26,8 @@ vi.stubGlobal('fetch', async (input: Request | string) => {
 });
 
 let renewals = 0;
+/** How long the login service takes. */
+let renewal = Promise.resolve();
 let api: typeof import('../src/shared/api/browser');
 beforeEach(async () => {
   vi.resetModules();
@@ -32,14 +35,16 @@ beforeEach(async () => {
   calls.length = 0;
   answers = [];
   renewals = 0;
+  renewal = Promise.resolve();
   api = await import('../src/shared/api/browser');
 });
 
 const refused = () => Response.json({ error: { code: 'login_required' } }, { status: 401 });
-const vote = () =>
+const vote = (signal = new AbortController().signal) =>
   api.personalApi.PUT('/api/v1/films/{id}/vote', {
     params: { path: { id: 'f' } },
     body: { value: 9 },
+    signal,
   });
 
 it('sends nothing for somebody who is not logged in', async () => {
@@ -71,4 +76,24 @@ it('never sends it again in the name of somebody else', async () => {
   ];
   expect((await vote()).response.status).toBe(401);
   expect(calls).toHaveLength(1);
+});
+
+it('knows whose request it was, also when somebody else came while the token was on its way', async () => {
+  // The cookie changes after Ana's token has arrived, before the request takes it.
+  const session = await import('../src/shared/api/session');
+  session.subscribe(() => {
+    page.cookie = 'seans_session=ion';
+  });
+  answers = [refused];
+  expect((await vote()).response.status).toBe(401);
+  expect(calls.map(({ token }) => token)).toEqual(['Bearer token-1']);
+});
+
+it('does not wait for a token longer than for an answer', async () => {
+  renewal = new Promise(() => {});
+  const patience = new AbortController();
+  const waiting = expect(vote(patience.signal)).rejects.toThrow('enough');
+  patience.abort(new Error('enough'));
+  await waiting;
+  expect(calls).toEqual([]);
 });

@@ -31,7 +31,10 @@ let renewing: { account: string; result: Promise<string | null> } | null = null;
 const listeners = new Set<() => void>();
 
 const inBrowser = typeof window !== 'undefined';
-/** Five open tabs need one refresh, not five: the one that gets a token shares it. */
+/**
+ * The tab that gets a token shares it, so the others need not ask for one each. Now and then the
+ * lock is faster than the news, and another one asks as well: that does no harm.
+ */
 const channel = inBrowser && 'BroadcastChannel' in window ? new BroadcastChannel('seans') : null;
 channel?.addEventListener('message', ({ data }: MessageEvent<Token | null>) => {
   token = data;
@@ -92,10 +95,10 @@ export function dropToken(refused: string): void {
  * that is on its way ends first: afterwards it would bring the old cookies back.
  */
 export async function logIn(
-  verify: () => Promise<{ accessToken: string; expiresAt: string }>,
+  verify: (signal: AbortSignal) => Promise<{ accessToken: string; expiresAt: string }>,
 ): Promise<void> {
   await alone(SESSION, async () => {
-    const { accessToken, expiresAt } = await verify();
+    const { accessToken, expiresAt } = await verify(AbortSignal.timeout(TIMEOUT_MS));
     const account = getAccount() ?? '';
     remember({ value: accessToken, expiresAt: Date.parse(expiresAt), account });
   });
@@ -150,7 +153,7 @@ async function askForToken(account: string): Promise<Answer> {
     accessToken: string;
     expiresAt: string;
   };
-  // In a browser without locks someone can log out or in meanwhile. It is not a token for them.
+  // Without locks, someone can log out or in meanwhile in another tab. This is not for them.
   if (getAccount() !== account) return { token: null };
   remember({ value: accessToken, expiresAt: Date.parse(expiresAt), account });
   return { token: accessToken };
