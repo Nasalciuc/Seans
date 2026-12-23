@@ -5,20 +5,18 @@ import { EventBus, type EventEnvelope } from '@seans/common/events';
 import { createGrpcClient, type GrpcClient } from '@seans/common/grpc';
 import { createService } from '@seans/common/service';
 import {
+  createTestBroker,
   createTestDatabase,
-  deleteQueues,
   eventually,
   type FakeHandlers,
   freePort,
   startFakeService,
   testLogger,
-  testUrls,
-  uniqueName,
 } from '@seans/common/testing';
 import { CatalogServiceService, type Film, FilmKind } from '@seans/contracts/catalog';
 import { RatingServiceService } from '@seans/contracts/rating';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { readConfig } from '../../src/config.js';
 import { serviceOptions } from '../../src/rating.module.js';
 import { VotesRepository } from '../../src/votes.repository.js';
@@ -49,8 +47,6 @@ const film = (id: string): Film => ({
 });
 
 describe('rating', () => {
-  const catalogName = uniqueName('catalog');
-  const bus = new EventBus(testUrls.rabbitmq, catalogName, testLogger);
   const announced: EventEnvelope<'rating.film.updated'>[] = [];
   const missing = new Set<string>();
   const releases = new Map<string, Date>();
@@ -66,13 +62,17 @@ describe('rating', () => {
     },
   };
   let fake: Awaited<ReturnType<typeof startFakeService>>;
+  let broker: Awaited<ReturnType<typeof createTestBroker>>;
+  /** Of the catalogue. */
+  let bus: EventBus;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let sql: Client;
   let app: INestApplicationContext;
   let rating: GrpcClient<typeof RatingServiceService>;
 
   beforeAll(async () => {
-    await deleteQueues('rating');
+    broker = await createTestBroker();
+    bus = new EventBus(broker.url, 'catalog', testLogger);
     database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
     sql = new Client({ connectionString: database.url });
     await sql.connect();
@@ -86,7 +86,7 @@ describe('rating', () => {
     const config = readConfig({
       GRPC_PORT: String(port),
       DATABASE_URL: database.url,
-      RABBITMQ_URL: testUrls.rabbitmq,
+      RABBITMQ_URL: broker.url,
       CATALOG_URL: fake.url,
     });
     app = await createService(serviceOptions(config, testLogger));
@@ -96,7 +96,7 @@ describe('rating', () => {
     rating?.close();
     await app?.close();
     await bus.close();
-    for (const service of ['rating', catalogName]) await deleteQueues(service);
+    await broker.drop();
     fake.stop();
     await sql.end();
     await database.drop();
@@ -138,13 +138,6 @@ describe('rating', () => {
         voting = false;
         await Promise.all(adders);
       }
-      // The service adds up on its own as well, and may be in the middle of it.
-      await eventually(async () => {
-        await votes.addUp();
-        expect((await statsOf(filmId))?.votes).toBe(5000);
-      });
-      const seconds = (Date.now() - started) / 1000;
-
       const { rows } = await sql.query(
         'SELECT value, count(*)::int AS n FROM votes WHERE film_id = $1 GROUP BY value',
         [filmId],
@@ -153,8 +146,16 @@ describe('rating', () => {
         { length: 10 },
         (_, i) => rows.find((r) => r.value === i + 1)?.n ?? 0,
       );
-      const stats = await statsOf(filmId);
-      expect(stats?.histogram).toEqual(truth);
+      // The service adds up on its own as well, and may be in the middle of it. The number of
+      // votes is right before the last changes of mind are counted, so it is not enough.
+      const stats = await eventually(async () => {
+        await votes.addUp();
+        const latest = await statsOf(filmId);
+        expect(latest?.histogram).toEqual(truth);
+        return latest;
+      });
+      const seconds = (Date.now() - started) / 1000;
+      expect(stats?.votes).toBe(5000);
       const sum = truth.reduce((total, n, i) => total + n * (i + 1), 0);
       expect(stats?.average).toBeCloseTo(sum / 5000, 10);
       process.stdout.write(`      ${Math.round(clicks.length / seconds)} votes per second\n`);
@@ -296,7 +297,7 @@ describe('rating', () => {
         bus.publish(
           'catalog.film.published',
           { filmId, slug: 'film', releaseAt },
-          { occurredAt: new Date(Date.now() - secondsAgo * 1000) },
+          { occurredAt: new Date(Date.now() - secondsAgo * 1000).toISOString() },
         );
       await announce(tomorrow, 5);
       await announce(soon, 60);
@@ -308,20 +309,32 @@ describe('rating', () => {
       });
     });
 
-    it('believes an announcement that comes while the catalogue is still answering', async () => {
+    it('keeps the later of two announcements made in the same millisecond', async () => {
+      const filmId = crypto.randomUUID();
+      const [first, second] = [1, 2].map((days) => new Date(Date.now() + days * 24 * HOUR_MS));
+      const announce = (releaseAt: Date | undefined, occurredAt: string) =>
+        bus.publish('catalog.film.published', { filmId, slug: 'film', releaseAt }, { occurredAt });
+      await announce(first, '2026-12-18T18:00:00.000100Z');
+      await announce(second, '2026-12-18T18:00:00.000200Z');
+      await eventually(async () => expect(await savedRelease(filmId)).toEqual(second));
+    });
+
+    it.each([
+      ['that the film is out', [new Date(Date.now() - HOUR_MS)]],
+      ['that there is no such film', []],
+    ])('believes an announcement that comes while the catalogue still says %s', async (_, out) => {
       const filmId = crypto.randomUUID();
       const releaseAt = new Date(Date.now() + 24 * HOUR_MS);
       const { getFilmsByIds } = catalog;
-      // It says that the film is out, but in the meantime the release was put off.
+      onTestFinished(() => void Object.assign(catalog, { getFilmsByIds }));
       catalog.getFilmsByIds = async () => {
         await bus.publish('catalog.film.published', { filmId, slug: 'film', releaseAt });
         await eventually(async () => expect(await savedRelease(filmId)).toEqual(releaseAt));
-        return { films: [{ ...film(filmId), releaseAt: new Date(Date.now() - HOUR_MS) }] };
+        return { films: out.map((releasedAt) => ({ ...film(filmId), releaseAt: releasedAt })) };
       };
       await expect(rating.putVote({ filmId, value: 10 }, person())).rejects.toMatchObject({
         reason: 'film_not_released',
       });
-      Object.assign(catalog, { getFilmsByIds });
     });
 
     it.each([0, 11, 5.5])('refuses %d', async (value) => {

@@ -76,7 +76,7 @@ export const films = pgTable('films', {
   filmId: uuid().primaryKey(),
   releaseAt: timestamp({ withTimezone: true }),
   /** When the catalogue announced it. What we asked for ourselves is older than any announcement. */
-  announcedAt: timestamp({ withTimezone: true }).notNull().default(sql`'epoch'`),
+  announcedAt: timestamp({ withTimezone: true, mode: 'string' }).notNull().default(sql`'epoch'`),
 });
 
 export const reviews = pgTable(

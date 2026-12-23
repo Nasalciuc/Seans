@@ -39,7 +39,9 @@ export class RatingsService implements OnModuleInit, OnApplicationShutdown {
     const changed = await this.votes.takeForAnnouncement();
     const results = await Promise.allSettled(
       changed.map((stats) =>
-        this.bus.publish('rating.film.updated', toRating(stats), { occurredAt: stats.changedAt }),
+        this.bus.publish('rating.film.updated', toRating(stats), {
+          occurredAt: stats.changedAt.toISOString(),
+        }),
       ),
     );
     const announced = changed.filter((_, i) => results[i]?.status === 'fulfilled');
