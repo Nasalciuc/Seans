@@ -170,12 +170,13 @@ function Devices() {
     onSuccess: () => queries.invalidateQueries({ queryKey }),
   });
   const closeAll = useMutation({
-    mutationFn: () => unwrap(api.DELETE('/api/v1/me/sessions')),
-    onSuccess: async () => {
-      // All of them are closed by now, this one too. Only the cookies are left.
+    mutationFn: async () => {
+      await unwrap(api.DELETE('/api/v1/me/sessions'));
+      // All of them are closed by now, this one too. Only the cookies are left. Not in `onSuccess`:
+      // by then the page can be somebody else's, and so would be the account.
       await logOut(account).catch(forgetSession);
-      leave();
     },
+    onSuccess: leave,
   });
   const isClosing = close.isPending || closeAll.isPending;
   if (sessions.isPending) return null;
