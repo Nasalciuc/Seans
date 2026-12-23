@@ -114,6 +114,7 @@ function MyReview({ filmId }: { filmId: string }) {
   const formId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [published, setPublished] = useState(false);
+  const api = personalApi(account);
   const params = { params: { path: { id: filmId } } };
 
   const { data, error, refetch } = useMyFilm(filmId);
@@ -123,8 +124,8 @@ function MyReview({ filmId }: { filmId: string }) {
   const save = useMutation({
     mutationFn: (body: string | null) =>
       body === null
-        ? unwrap(personalApi.DELETE('/api/v1/films/{id}/review', params))
-        : unwrap(personalApi.PUT('/api/v1/films/{id}/review', { ...params, body: { body } })),
+        ? unwrap(api.DELETE('/api/v1/films/{id}/review', params))
+        : unwrap(api.PUT('/api/v1/films/{id}/review', { ...params, body: { body } })),
     onSuccess: async (_, body) => {
       setDraft(null);
       setPublished(body !== null);

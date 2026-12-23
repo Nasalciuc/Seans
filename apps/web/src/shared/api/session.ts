@@ -11,6 +11,9 @@ import { ApiError } from './error';
  * the one it was given for.
  */
 
+/** The mark of an account. Null for a visitor, undefined in a page that does not know yet. */
+export type Account = string | null | undefined;
+
 interface Token {
   value: string;
   expiresAt: number;
@@ -62,20 +65,17 @@ export const subscribe = (listener: () => void) => {
 export const getAccount = (): string | null =>
   /(?:^|; )seans_session=([^;]+)/.exec(document.cookie)?.[1] ?? null;
 
-const isUsable = (candidate: Token | null): candidate is Token =>
-  candidate !== null &&
-  candidate.account === getAccount() &&
-  candidate.expiresAt - MARGIN_MS > Date.now();
+const isUsable = (candidate: Token | null, account: string): candidate is Token =>
+  candidate?.account === account && candidate.expiresAt - MARGIN_MS > Date.now();
 
 /**
- * The current token, or a new one if needed. Null for visitors, and for whoever has left while
- * it was being asked for. Throws if there is a session but the server cannot renew it now: that
- * person must not be taken for a visitor.
+ * A token of this account and of no other, a new one if needed. Null for visitors, and for
+ * whoever has left, also while it was being asked for. Throws if there is a session but the
+ * server cannot renew it now: that person must not be taken for a visitor.
  */
-export async function getToken(): Promise<string | null> {
-  if (isUsable(token)) return token.value;
-  const account = getAccount();
-  if (!account) return null;
+export async function getToken(account: Account): Promise<string | null> {
+  if (!account || account !== getAccount()) return null;
+  if (isUsable(token, account)) return token.value;
   if (renewing?.account !== account) {
     const result = renew(account).finally(() => {
       if (renewing?.result === result) renewing = null;
@@ -105,8 +105,10 @@ export async function logIn(
 }
 
 /** Throws if the server did not close the session. Then the person is still logged in. */
-export async function logOut(): Promise<void> {
+export async function logOut(account: Account): Promise<void> {
   await alone(SESSION, async () => {
+    // Whoever has come while this waited for its turn stays. This page has yet to hear of it.
+    if (getAccount() !== account) return notify();
     const response = await ask('DELETE');
     if (!response?.ok) throw new ApiError(response?.status ?? 0, 'logout_failed');
     remember(null);
@@ -139,7 +141,7 @@ async function askForToken(account: string): Promise<Answer> {
   // While this waited for its turn, the person may have left, and somebody else may be here with
   // a token of their own. Or another tab has already done it.
   if (getAccount() !== account) return { token: null };
-  if (isUsable(token)) return { token: token.value };
+  if (isUsable(token, account)) return { token: token.value };
 
   const response = await ask('POST');
   if (response?.status === 401) {

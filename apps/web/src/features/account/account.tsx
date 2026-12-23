@@ -26,7 +26,7 @@ export function Account() {
   const me = useQuery({
     queryKey: mine(account, 'me'),
     enabled: Boolean(account),
-    queryFn: () => unwrap(personalApi.GET('/api/v1/me')),
+    queryFn: () => unwrap(personalApi(account).GET('/api/v1/me')),
   });
 
   if (account === null) {
@@ -80,7 +80,8 @@ function useLeave() {
 
 function LogOut() {
   const { t } = useI18n();
-  const out = useMutation({ mutationFn: logOut, onSuccess: useLeave() });
+  const account = useAccount();
+  const out = useMutation({ mutationFn: () => logOut(account), onSuccess: useLeave() });
   return (
     <>
       <button
@@ -99,11 +100,12 @@ function LogOut() {
 function Name({ me }: { me: Me }) {
   const { locale, t } = useI18n();
   const queries = useQueryClient();
-  const queryKey = mine(useAccount(), 'me');
+  const account = useAccount();
+  const queryKey = mine(account, 'me');
   const [name, setName] = useState(me.displayName);
   const save = useMutation({
     mutationFn: (displayName: string) =>
-      unwrap(personalApi.PATCH('/api/v1/me', { body: { displayName, locale } })),
+      unwrap(personalApi(account).PATCH('/api/v1/me', { body: { displayName, locale } })),
     onSuccess: async (updated, sent) => {
       // An answer still on its way may be from before the change.
       await queries.cancelQueries({ queryKey });
@@ -155,21 +157,23 @@ function Devices() {
   const { locale, t } = useI18n();
   const queries = useQueryClient();
   const leave = useLeave();
-  const queryKey = mine(useAccount(), 'sessions');
+  const account = useAccount();
+  const api = personalApi(account);
+  const queryKey = mine(account, 'sessions');
   const sessions = useQuery({
     queryKey,
-    queryFn: () => unwrap(personalApi.GET('/api/v1/me/sessions')),
+    queryFn: () => unwrap(api.GET('/api/v1/me/sessions')),
   });
   const close = useMutation({
     mutationFn: (id: string) =>
-      unwrap(personalApi.DELETE('/api/v1/me/sessions/{id}', { params: { path: { id } } })),
+      unwrap(api.DELETE('/api/v1/me/sessions/{id}', { params: { path: { id } } })),
     onSuccess: () => queries.invalidateQueries({ queryKey }),
   });
   const closeAll = useMutation({
-    mutationFn: () => unwrap(personalApi.DELETE('/api/v1/me/sessions')),
+    mutationFn: () => unwrap(api.DELETE('/api/v1/me/sessions')),
     onSuccess: async () => {
       // All of them are closed by now, this one too. Only the cookies are left.
-      await logOut().catch(forgetSession);
+      await logOut(account).catch(forgetSession);
       leave();
     },
   });

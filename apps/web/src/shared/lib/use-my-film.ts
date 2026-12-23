@@ -3,10 +3,9 @@
 import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { personalApi } from '../api/browser';
 import { unwrap } from '../api/error';
+import type { Account } from '../api/session';
 import type { MyFilmState } from '../api/types';
 import { useAccount } from './use-session';
-
-type Account = string | null | undefined;
 
 /** Everything personal is kept under the account it belongs to, so nobody sees the last person's. */
 export const mine = (account: Account, ...what: string[]) => ['mine', account, ...what];
@@ -21,8 +20,10 @@ export function useMyFilm(filmId: string) {
   return useQuery({
     queryKey: myFilmKey(account, filmId),
     enabled: Boolean(account),
-    queryFn: (): Promise<Known> =>
-      unwrap(personalApi.GET('/api/v1/me/films/{id}', { params: { path: { id: filmId } } })),
+    queryFn: (): Promise<Known> => {
+      const params = { path: { id: filmId } };
+      return unwrap(personalApi(account).GET('/api/v1/me/films/{id}', { params }));
+    },
   });
 }
 

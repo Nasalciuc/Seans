@@ -125,16 +125,17 @@ function Code({
     },
     onError: () => setCode(''),
   });
-  // Not while a code is being checked: the field is disabled then, and would not take it.
+  // One thing at a time: another code makes this one worthless, and a right one leads away.
+  const isBusy = verify.isPending || isResending;
   useEffect(() => {
-    if (!verify.isPending) input.current?.focus();
-  }, [verify.isPending]);
+    if (!isBusy) input.current?.focus();
+  }, [isBusy]);
 
   const change = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, CODE_LENGTH);
     setCode(digits);
     // The last digit is the button.
-    if (digits.length !== CODE_LENGTH || verify.isPending) return;
+    if (digits.length !== CODE_LENGTH || isBusy) return;
     // Here, not above: whoever has gone back to the address in the meantime is not moved.
     verify.mutate(digits, { onSuccess: () => router.replace(goTo) });
   };
@@ -170,7 +171,7 @@ function Code({
             inputMode="numeric"
             autoComplete="one-time-code"
             value={code}
-            disabled={verify.isPending}
+            disabled={isBusy}
             onChange={(event) => change(event.target.value)}
             aria-invalid={verify.isError}
             aria-describedby="cod-problema"
@@ -178,10 +179,7 @@ function Code({
           />
         </div>
         {/* Of the last thing that was tried: each of the two makes the other's problem old. */}
-        <FieldProblem
-          id="cod-problema"
-          error={verify.isPending ? null : (verify.error ?? resendError)}
-        />
+        <FieldProblem id="cod-problema" error={isBusy ? null : (verify.error ?? resendError)} />
       </div>
       <div className="flex flex-wrap gap-x-6">
         <button
@@ -190,7 +188,7 @@ function Code({
             verify.reset();
             onResend();
           }}
-          disabled={wait > 0 || isResending}
+          disabled={wait > 0 || isBusy}
           className={button('quiet', 'tabular-nums')}
         >
           {wait > 0 ? plural(locale, wait, t.login.resendIn) : t.login.resend}

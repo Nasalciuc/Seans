@@ -37,20 +37,23 @@ const later = () => {
 };
 const requestHasLeft = () => vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
+const forAna = () => session.getToken('ana');
+const forIon = () => session.getToken('ion');
+
 it('never asks for a token for a visitor', async () => {
   page.cookie = 'theme=dark';
-  expect(await session.getToken()).toBeNull();
   expect(session.getAccount()).toBeNull();
+  expect(await session.getToken(null)).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('asks once, whoever needs it, and again only when the token is about to expire', async () => {
   fetchMock.mockImplementation(async () => token(`t${fetchMock.mock.calls.length}`));
-  expect(await Promise.all([session.getToken(), session.getToken()])).toEqual(['t1', 't1']);
+  expect(await Promise.all([forAna(), forAna()])).toEqual(['t1', 't1']);
   await vi.advanceTimersByTimeAsync(14 * 60_000);
-  expect(await session.getToken()).toBe('t1');
+  expect(await forAna()).toBe('t1');
   await vi.advanceTimersByTimeAsync(45_000);
-  expect(await session.getToken()).toBe('t2');
+  expect(await forAna()).toBe('t2');
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
@@ -59,63 +62,64 @@ it('a closed session makes a visitor', async () => {
     page.cookie = '';
     return new Response(null, { status: 401 });
   });
-  expect(await session.getToken()).toBeNull();
+  expect(await forAna()).toBeNull();
   expect(session.getAccount()).toBeNull();
 });
 
 it('a server that cannot answer does not', async () => {
   fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
-  const answer = expect(session.getToken()).rejects.toThrow('cannot be renewed now');
+  const answer = expect(forAna()).rejects.toThrow('cannot be renewed now');
   await vi.runAllTimersAsync();
   await answer;
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(session.getAccount()).toBe('ana');
 
   fetchMock.mockImplementation(async () => token('later'));
-  expect(await session.getToken()).toBe('later');
+  expect(await forAna()).toBe('later');
 });
 
 it('does not use the token of the person who was here before', async () => {
   fetchMock.mockImplementation(async () => token(`t${fetchMock.mock.calls.length}`));
-  expect(await session.getToken()).toBe('t1');
+  expect(await forAna()).toBe('t1');
   page.cookie = ION;
-  expect(await session.getToken()).toBe('t2');
+  expect(await forAna()).toBeNull();
+  expect(await forIon()).toBe('t2');
   page.cookie = '';
-  expect(await session.getToken()).toBeNull();
+  expect(await forIon()).toBeNull();
 });
 
 it('throws away an answer that comes after the person has left', async () => {
   const answerToAna = later();
-  const waiting = session.getToken();
+  const waiting = forAna();
   await requestHasLeft();
   page.cookie = '';
   answerToAna(token('of-ana'));
   expect(await waiting).toBeNull();
   page.cookie = ANA;
   fetchMock.mockImplementation(async () => token('new'));
-  expect(await session.getToken()).toBe('new');
+  expect(await forAna()).toBe('new');
 });
 
 it('does not give the next person the answer meant for the last one', async () => {
   const answerToAna = later();
-  const ana = session.getToken();
+  const ana = forAna();
   await requestHasLeft();
   page.cookie = ION;
   fetchMock.mockImplementation(async () => token('of-ion'));
-  const ion = session.getToken();
+  const ion = forIon();
   answerToAna(token('of-ana'));
   expect(await ana).toBeNull();
   expect(await ion).toBe('of-ion');
-  expect(await session.getToken()).toBe('of-ion');
+  expect(await forIon()).toBe('of-ion');
 });
 
 it('drops only the token that was refused', async () => {
   fetchMock.mockImplementation(async () => token(`t${fetchMock.mock.calls.length}`));
-  await session.getToken();
+  await forAna();
   session.dropToken('older');
-  expect(await session.getToken()).toBe('t1');
+  expect(await forAna()).toBe('t1');
   session.dropToken('t1');
-  expect(await session.getToken()).toBe('t2');
+  expect(await forAna()).toBe('t2');
 });
 
 it('logs in with the answer, and tells the page', async () => {
@@ -127,44 +131,54 @@ it('logs in with the answer, and tells the page', async () => {
     return body('of-ion');
   });
   expect(listener).toHaveBeenCalled();
-  expect(await session.getToken()).toBe('of-ion');
+  expect(await forIon()).toBe('of-ion');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('does not say goodbye before the server has', async () => {
   fetchMock.mockImplementation(async () => token('t1'));
-  await session.getToken();
+  await forAna();
 
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
-  await expect(session.logOut()).rejects.toMatchObject({ status: 503 });
+  await expect(session.logOut('ana')).rejects.toMatchObject({ status: 503 });
   fetchMock.mockRejectedValueOnce(new TypeError('no network'));
-  await expect(session.logOut()).rejects.toMatchObject({ status: 0 });
-  expect(await session.getToken()).toBe('t1');
+  await expect(session.logOut('ana')).rejects.toMatchObject({ status: 0 });
+  expect(await forAna()).toBe('t1');
 
   fetchMock.mockImplementationOnce(async () => {
     page.cookie = '';
     return new Response(null, { status: 204 });
   });
-  await session.logOut();
-  expect(await session.getToken()).toBeNull();
+  await session.logOut('ana');
+  expect(await forAna()).toBeNull();
 });
 
 it('does not log out in the middle of a renewal, which would bring the cookies back', async () => {
   browser.locks = locks;
   const answerRenewal = later();
-  const waiting = session.getToken();
+  const waiting = forAna();
   fetchMock.mockImplementation(async () => {
     page.cookie = '';
     return new Response(null, { status: 204 });
   });
-  const leaving = session.logOut();
+  const leaving = session.logOut('ana');
   await vi.advanceTimersByTimeAsync(50);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 
   answerRenewal(token('t1'));
   expect(await waiting).toBe('t1');
   await leaving;
-  expect(await session.getToken()).toBeNull();
+  expect(await forAna()).toBeNull();
+});
+
+it('does not log out whoever has come in the meantime', async () => {
+  const listener = vi.fn();
+  session.subscribe(listener);
+  page.cookie = ION;
+  await session.logOut('ana');
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(session.getAccount()).toBe('ion');
+  expect(listener).toHaveBeenCalled();
 });
 
 it('gives nothing to whoever was here before a login that went first', async () => {
@@ -180,12 +194,12 @@ it('gives nothing to whoever was here before a login that went first', async () 
       }),
   );
   // Ana's renewal waits behind it, and by the time its turn comes there is a token, of Ion's.
-  const ana = session.getToken();
+  const ana = forAna();
   await vi.advanceTimersByTimeAsync(50);
   enterCode();
   await login;
   expect(await ana).toBeNull();
-  expect(await session.getToken()).toBe('of-ion');
+  expect(await forIon()).toBe('of-ion');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
