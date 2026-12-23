@@ -10,10 +10,9 @@ import {
 import { personalApi } from '../api/browser';
 import { unwrap } from '../api/error';
 import { getAccount } from '../api/session';
-import type { MyFilmState } from '../api/types';
 import { alone } from './alone';
 import { watchRating } from './ratings';
-import { myFilmKey } from './use-my-film';
+import { keepMyFilm, myFilmKey } from './use-my-film';
 import { useAccount } from './use-session';
 import { lastBallot, settleVote, type Vote } from './votes-outbox';
 
@@ -40,8 +39,7 @@ const send = (queries: QueryClient, filmId: string): Promise<Saved | null> =>
     const { vote } = ballot;
     try {
       const countsAt = await put(filmId, vote);
-      const saved = (state?: MyFilmState) => state && { ...state, vote };
-      queries.setQueryData<MyFilmState>(myFilmKey(owner, filmId), saved);
+      await keepMyFilm(queries, owner, filmId, { vote });
       settleVote(owner, ballot);
       return { owner, countsAt };
     } catch (error) {

@@ -99,13 +99,15 @@ function LogOut() {
 function Name({ me }: { me: Me }) {
   const { locale, t } = useI18n();
   const queries = useQueryClient();
-  const account = useAccount();
+  const queryKey = mine(useAccount(), 'me');
   const [name, setName] = useState(me.displayName);
   const save = useMutation({
     mutationFn: (displayName: string) =>
       unwrap(personalApi.PATCH('/api/v1/me', { body: { displayName, locale } })),
-    onSuccess: (updated, sent) => {
-      queries.setQueryData(mine(account, 'me'), updated);
+    onSuccess: async (updated, sent) => {
+      // An answer still on its way may be from before the change.
+      await queries.cancelQueries({ queryKey });
+      queries.setQueryData(queryKey, updated);
       // What was typed in the meantime stays.
       setName((typed) => (typed === sent ? updated.displayName : typed));
     },
@@ -171,6 +173,7 @@ function Devices() {
       leave();
     },
   });
+  const isClosing = close.isPending || closeAll.isPending;
   if (sessions.isPending) return null;
   if (!sessions.data) return <TryAgain error={sessions.error} again={sessions.refetch} />;
   return (
@@ -197,6 +200,7 @@ function Devices() {
               <button
                 type="button"
                 onClick={() => close.mutate(session.id)}
+                disabled={isClosing}
                 className={button('quiet')}
               >
                 {t.account.close}
@@ -206,7 +210,12 @@ function Devices() {
         ))}
       </ul>
       {sessions.data.sessions.length > 1 && (
-        <button type="button" onClick={() => closeAll.mutate()} className={button('quiet', 'mt-2')}>
+        <button
+          type="button"
+          onClick={() => closeAll.mutate()}
+          disabled={isClosing}
+          className={button('quiet', 'mt-2')}
+        >
           {t.account.closeAll}
         </button>
       )}
