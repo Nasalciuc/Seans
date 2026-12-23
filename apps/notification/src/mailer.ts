@@ -14,12 +14,13 @@ export class Mailer implements OnApplicationShutdown {
   private readonly transport: Transporter;
 
   constructor(@Inject(CONFIG) private readonly config: Config) {
-    this.transport = createTransport(config.SMTP_URL, {
+    this.transport = createTransport({
+      url: config.SMTP_URL,
       // A slow provider must not hold the queue: give up, let the broker bring it back.
       connectionTimeout: 5000,
       greetingTimeout: 5000,
       socketTimeout: 10_000,
-    } as object);
+    });
   }
 
   async send(mail: Mail): Promise<void> {
