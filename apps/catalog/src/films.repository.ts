@@ -195,6 +195,15 @@ export class FilmsRepository {
       .orderBy(genreName(locale));
   }
 
+  /** The address of a film that was imported before. */
+  async slugOf(tmdbId: number): Promise<string | undefined> {
+    const [film] = await this.db
+      .select({ slug: films.slug })
+      .from(films)
+      .where(eq(films.tmdbId, tmdbId));
+    return film?.slug;
+  }
+
   /** The slug is the natural key: the same slug twice updates the film. */
   async upsert(input: FilmInput): Promise<string> {
     const { slug, genres: genreSlugs, translations, ...columns } = input;

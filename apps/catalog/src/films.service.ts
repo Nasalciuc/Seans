@@ -12,8 +12,17 @@ import { type FilmInput, FilmsRepository, type Locale } from './films.repository
 import { MetadataProvider } from './metadata.js';
 
 const FILM: CachePolicy = { ttlSeconds: 300, missingTtlSeconds: 60, staleSeconds: 3600 };
-const LIST: CachePolicy = { ttlSeconds: 60, staleSeconds: 3600 };
+const LISTS = 'lists';
+const LIST: CachePolicy = { ttlSeconds: 60, staleSeconds: 3600, group: LISTS };
 const HOUR_MS = 60 * 60 * 1000;
+/** The gateway waits 15 seconds for 20 films, and TMDB may take 5 for each. */
+const IMPORTS_AT_ONCE = 10;
+
+export interface Imported {
+  tmdbId: number;
+  filmId?: string;
+  error?: string;
+}
 
 @Injectable()
 export class FilmsService implements OnModuleInit, OnApplicationShutdown {
@@ -48,11 +57,12 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /** Only the first page is cached: the others are rare, cheap, and anyone can invent a cursor. */
-  list(options: Parameters<FilmsRepository['list']>[0]) {
+  async list(options: Parameters<FilmsRepository['list']>[0]) {
     if (options.cursor) return this.films.list(options);
     const { locale, genre = '', kind = '', upcomingOnly, sort, limit } = options;
     const key = `list:${[locale, sort, genre, kind, upcomingOnly, limit].join(':')}`;
-    return this.cache.get(key, LIST, () => this.films.list(options)).then(reviveList);
+    const page = await this.cache.get(key, LIST, () => this.films.list(options));
+    return { ...page, films: page.films.map(revive) };
   }
 
   async film(locale: Locale, slug: string) {
@@ -64,7 +74,7 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   genres(locale: Locale) {
-    return this.cache.get(genresKey(locale), LIST, () => this.films.genres(locale));
+    return this.cache.get(`genres:${locale}`, LIST, () => this.films.genres(locale));
   }
 
   async upsert(input: FilmInput): Promise<string> {
@@ -79,38 +89,43 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
     await this.forget(slug);
   }
 
-  /** One film that fails does not stop the others. */
-  async import(tmdbIds: number[]) {
-    const results: { tmdbId: number; filmId?: string; error?: string }[] = [];
-    for (const tmdbId of tmdbIds) {
-      try {
-        results.push({ tmdbId, filmId: await this.upsert(await this.metadata.film(tmdbId)) });
-      } catch (error) {
-        if (!(error instanceof DomainError)) this.logger.error({ err: error, tmdbId }, 'import');
-        const reason = error instanceof DomainError ? error.reason : 'internal';
-        results.push({ tmdbId, error: reason });
-      }
+  async import(tmdbIds: number[]): Promise<Imported[]> {
+    const results: Imported[] = [];
+    for (let i = 0; i < tmdbIds.length; i += IMPORTS_AT_ONCE) {
+      const group = tmdbIds.slice(i, i + IMPORTS_AT_ONCE);
+      results.push(...(await Promise.all(group.map((tmdbId) => this.importOne(tmdbId)))));
     }
     return results;
   }
 
-  /** The film itself, and the genres: they say how many films each of them has. */
+  /** One film that fails does not stop the others. */
+  private async importOne(tmdbId: number): Promise<Imported> {
+    try {
+      const film = await this.metadata.film(tmdbId);
+      // When a film gets another title there, it keeps its address here.
+      const slug = (await this.films.slugOf(tmdbId)) ?? film.slug;
+      return { tmdbId, filmId: await this.upsert({ ...film, slug }) };
+    } catch (error) {
+      if (error instanceof DomainError) return { tmdbId, error: error.reason };
+      this.logger.error({ err: error, tmdbId }, 'import');
+      return { tmdbId, error: 'internal' };
+    }
+  }
+
+  /**
+   * The film and every list, the genres among them: they say how many films each one has. New
+   * ratings do not come through here. While people vote they arrive every few seconds, and a
+   * list may be a minute behind.
+   */
   private forget(slug: string): Promise<void> {
-    const keys = LOCALES.flatMap((locale) => [filmKey(locale, slug), genresKey(locale)]);
-    return this.cache.forget(...keys);
+    return this.cache.forget(LISTS, filmKey('ro', slug), filmKey('ru', slug));
   }
 }
 
-const LOCALES: Locale[] = ['ro', 'ru'];
 const filmKey = (locale: Locale, slug: string) => `film:${locale}:${slug}`;
-const genresKey = (locale: Locale) => `genres:${locale}`;
 
-/** JSON has no dates: what comes back from the cache gets them again. */
-const revive = <T extends { releaseAt: Date | null }>(film: T): T => ({
+/** The cache keeps text, so dates have to be made again. */
+const revive = <T extends { releaseAt: string | null }>(film: T) => ({
   ...film,
-  releaseAt: film.releaseAt && new Date(film.releaseAt),
-});
-const reviveList = <T extends { films: { releaseAt: Date | null }[] }>(page: T): T => ({
-  ...page,
-  films: page.films.map(revive),
+  releaseAt: film.releaseAt === null ? null : new Date(film.releaseAt),
 });
