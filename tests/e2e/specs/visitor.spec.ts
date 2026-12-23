@@ -30,6 +30,13 @@ test('films can be found by genre, order and kind, and the address remembers', a
   await page.reload();
   await expect(page.getByLabel('Ce arăt')).toHaveValue('seriale');
   await expect(page.getByRole('link', { name: 'Linia 22' })).toBeVisible();
+
+  // An empty answer is said, not only shown.
+  await page.route('**/api/v1/films?*', (route) =>
+    route.fulfill({ json: { films: [], nextCursor: null } }),
+  );
+  await page.getByLabel('Ordinea').selectOption('După an');
+  await expect(page.getByRole('status')).toContainText('Niciun film');
 });
 
 test('the list goes on when asked', async ({ page }) => {
@@ -69,6 +76,12 @@ test('the other language is one press away, on the same page', async ({ page }) 
   await page.goto('/ro/filme?tip=seriale');
   await page.getByRole('link', { name: 'Русская версия' }).click();
   await expect(page).toHaveURL(/\/ru\/filme\?tip=seriale$/);
+
+  // Search engines hear about both.
+  const sitemap = await (await page.request.get('/sitemap.xml')).text();
+  for (const locale of ['ro', 'ru']) {
+    expect(sitemap).toMatch(new RegExp(`<loc>[^<]*/${locale}/film/sintel</loc>`));
+  }
 });
 
 test('a film still to come cannot be rated yet', async ({ page }) => {
@@ -108,6 +121,7 @@ test('the lights stay off after a reload, without a white flash', async ({ page 
     });
   });
   await page.reload();
+  await page.waitForFunction(() => 'firstFrame' in window);
   expect(await page.evaluate('firstFrame')).toBe('sala');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sala');
   await expect(page.getByRole('button', { name: 'Aprinde lumina' })).toBeVisible();

@@ -67,3 +67,13 @@ export async function votesFor(page: Page, slug: string): Promise<number> {
   const response = await page.request.get(`/api/v1/films/${slug}?locale=ro`);
   return ((await response.json()) as { rating: { votes: number } }).rating.votes;
 }
+
+/** "302 voturi", but "350 de voturi". */
+export const votes = (count: number | string = '\\d+') => new RegExp(`^${count}( de)? voturi$`);
+
+/** A change that the server has taken. The page shows it earlier, while it is still on its way. */
+export const taken = (page: Page, method: 'PUT' | 'DELETE', path: RegExp) =>
+  page.waitForResponse(
+    (response) =>
+      response.request().method() === method && path.test(response.url()) && response.ok(),
+  );

@@ -5,7 +5,9 @@ import {
   expectProblem,
   login,
   newEmail,
+  taken,
   test,
+  votes,
   votesFor,
   watch,
 } from '../support';
@@ -16,7 +18,6 @@ const votesWaiting = (page: Page) =>
 
 test('a vote given before logging in is kept, saved and shown in the rating', async ({ page }) => {
   await page.goto('/ro/film/coffee-run');
-  const votes = page.getByText(/^\d+ de voturi$/);
   const before = await votesFor(page, 'coffee-run');
 
   await page.getByRole('radio', { name: /^9,/ }).click();
@@ -26,7 +27,7 @@ test('a vote given before logging in is kept, saved and shown in the rating', as
   await expect(page).toHaveURL(/\/ro\/film\/coffee-run$/);
   await expect(page.getByRole('radio', { name: /^9,/ })).toBeChecked();
   // The promise of this phase: a vote changes the rating on the page in under ten seconds.
-  await expect(votes).toHaveText(`${before + 1} de voturi`, { timeout: 10_000 });
+  await expect(page.getByText(votes())).toHaveText(votes(before + 1), { timeout: 10_000 });
 
   await page.reload();
   await expect(page.getByRole('radio', { name: /^9,/ })).toBeChecked();
@@ -35,28 +36,25 @@ test('a vote given before logging in is kept, saved and shown in the rating', as
 test('a vote can be changed, and taken back by pressing it again', async ({ page }) => {
   await page.goto('/ro/intra?dupa=/ro/film/hero');
   await login(page);
-  const votes = page.getByText(/^\d+ de voturi$/);
   const before = await votesFor(page, 'hero');
-
+  const shown = page.getByText(votes());
   const seat = (value: number) => page.getByRole('radio', { name: new RegExp(`^${value},`) });
-  const answerTo = (method: string) =>
-    page.waitForResponse((r) => r.url().endsWith('/vote') && r.request().method() === method);
 
   await seat(4).click();
-  await expect(votes).toHaveText(`${before + 1} de voturi`, { timeout: 10_000 });
+  await expect(shown).toHaveText(votes(before + 1), { timeout: 10_000 });
 
-  const changed = answerTo('PUT');
+  const changed = taken(page, 'PUT', /\/vote$/);
   await seat(8).click();
   await expect(page.getByText('Foarte bun')).toBeVisible();
-  expect((await changed).status()).toBe(200);
+  await changed;
   await page.reload();
   await expect(seat(8)).toBeChecked();
 
-  const takenBack = answerTo('DELETE');
+  const takenBack = taken(page, 'DELETE', /\/vote$/);
   await seat(8).click();
   await expect(seat(8)).not.toBeChecked();
-  expect((await takenBack).status()).toBe(204);
-  await expect(votes).toHaveText(`${before} de voturi`, { timeout: 12_000 });
+  await takenBack;
+  await expect(shown).toHaveText(votes(before), { timeout: 12_000 });
 });
 
 test('a vote survives a lost connection', async ({ page, context, problems }) => {
@@ -67,7 +65,7 @@ test('a vote survives a lost connection', async ({ page, context, problems }) =>
   await page.getByRole('radio', { name: /^7,/ }).click();
   await expect(page.getByText('Votul tău e salvat și pleacă singur')).toBeVisible();
 
-  const sent = page.waitForResponse((r) => r.url().endsWith('/vote') && r.status() === 200);
+  const sent = taken(page, 'PUT', /\/vote$/);
   await context.setOffline(false);
   await sent;
   await page.reload();
@@ -175,13 +173,17 @@ test.describe.configure({ timeout: 75_000 });
 test('the list of films to see', async ({ page }) => {
   await page.goto('/ro/intra?dupa=/ro/film/trei-ierni');
   await login(page);
+  const added = taken(page, 'PUT', /\/me\/watchlist\//);
   await page.getByRole('button', { name: 'Vreau să văd' }).click();
   await expect(page.getByRole('button', { name: 'E pe lista ta' })).toBeVisible();
+  await added;
 
   await page.goto('/ro/lista');
   await expect(page.getByRole('link', { name: 'Trei ierni' })).toBeVisible();
+  const removed = taken(page, 'DELETE', /\/me\/watchlist\//);
   await page.getByRole('button', { name: 'Scoate din listă: Trei ierni' }).click();
   await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
+  await removed;
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
 });
@@ -236,11 +238,11 @@ test('the next person at the same computer starts from nothing', async ({ page }
   await page.goto('/ro/intra');
   await login(page);
   await openTheBestFilm();
-  const saved = page.waitForResponse((r) => r.url().endsWith('/vote') && r.status() === 200);
+  const saved = [taken(page, 'PUT', /\/vote$/), taken(page, 'PUT', /\/me\/watchlist\//)];
   await page.getByRole('radio', { name: /^3,/ }).click();
   await page.getByRole('button', { name: 'Vreau să văd' }).click();
   await expect(page.getByRole('button', { name: 'E pe lista ta' })).toBeVisible();
-  await saved;
+  await Promise.all(saved);
 
   await page.getByRole('link', { name: 'Contul tău' }).click();
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
@@ -258,8 +260,9 @@ test('when the server refuses, the page says so and shows what is true', async (
 }) => {
   await page.goto('/ro/intra?dupa=/ro/film/spring');
   await login(page);
+  const added = taken(page, 'PUT', /\/me\/watchlist\//);
   await page.getByRole('button', { name: 'Vreau să văd' }).click();
-  await expect(page.getByRole('button', { name: 'E pe lista ta' })).toBeVisible();
+  await added;
   const refuse = (url: string) =>
     page.route(url, (route) =>
       route.request().method() === 'DELETE' ? route.fulfill({ status: 503 }) : route.continue(),
@@ -369,6 +372,7 @@ test('a wrong code says how many tries are left', async ({ page, problems }) => 
 
   const email = newEmail();
   await page.getByLabel('Adresa de email').fill(email);
+  await expect(page.getByText('Adresa nu pare completă.')).toBeHidden();
   await page.getByRole('button', { name: 'Trimite codul' }).click();
   const wrong = (await codeFrom(email)) === '000000' ? '111111' : '000000';
   await page.getByLabel('Codul din email').fill(wrong);
