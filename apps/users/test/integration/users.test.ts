@@ -1,5 +1,4 @@
 import { fileURLToPath } from 'node:url';
-import type { INestApplicationContext } from '@nestjs/common';
 import { createGrpcClient, type GrpcClient, type Identity } from '@seans/common/grpc';
 import { createService } from '@seans/common/service';
 import { createTestDatabase, freePort, testLogger } from '@seans/common/testing';
@@ -15,21 +14,21 @@ const person = (): Identity => ({
 });
 
 describe('users', () => {
-  let database: Awaited<ReturnType<typeof createTestDatabase>>;
-  let app: INestApplicationContext;
+  /** Closed at the end, the last first, also when only a part of it could be opened. */
+  const opened = new AsyncDisposableStack();
+  afterAll(() => opened.disposeAsync());
   let users: GrpcClient<typeof UsersServiceService>;
 
   beforeAll(async () => {
-    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
+    const migrations = fileURLToPath(new URL('../../drizzle', import.meta.url));
+    const database = await createTestDatabase(migrations);
+    opened.defer(database.drop);
     const port = await freePort();
     const config = readConfig({ GRPC_PORT: String(port), DATABASE_URL: database.url });
-    app = await createService(serviceOptions(config, testLogger));
+    const app = await createService(serviceOptions(config, testLogger));
+    opened.defer(() => app.close());
     users = createGrpcClient(UsersServiceService, `127.0.0.1:${port}`);
-  });
-  afterAll(async () => {
-    users?.close();
-    await app?.close();
-    await database.drop();
+    opened.defer(() => users.close());
   });
 
   it('creates the profile once, even if two requests ask at the same time', async () => {

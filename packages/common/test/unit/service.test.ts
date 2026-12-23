@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { UsersServiceService } from '@seans/contracts/users';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createGrpcClient, grpcServerOptions } from '../../src/grpc.js';
 import { GrpcController } from '../../src/grpc-server.js';
 import { InfraModule } from '../../src/infra.js';
@@ -45,15 +45,11 @@ const startSlow = async (port: number) => {
 };
 
 describe('a service', () => {
-  const cleanup: (() => unknown)[] = [];
-  afterEach(async () => {
-    arrived.mockClear();
-    for (const work of cleanup.splice(0)) await work();
-  });
+  afterEach(() => void arrived.mockClear());
 
   it('finishes the calls it has before it stops', async () => {
     const { service, client } = await startSlow(await freePort());
-    cleanup.push(() => client.close());
+    onTestFinished(() => client.close());
     const answer = client.getMe({});
     await vi.waitFor(() => expect(arrived).toHaveBeenCalled());
     await Promise.all([service.close(), expect(answer).resolves.toHaveProperty('profile')]);
@@ -61,10 +57,8 @@ describe('a service', () => {
 
   it('measures the calls nobody waited for', async () => {
     const { service, client } = await startSlow(await freePort());
-    cleanup.push(
-      () => client.close(),
-      () => service.close(),
-    );
+    onTestFinished(() => service.close());
+    onTestFinished(() => client.close());
     // Once with all the time in the world, so that the next one finds the connection open.
     await client.getMe({});
     const impatient = client.getMe({}, { deadlineMs: SLOW_MS / 4 });
@@ -78,7 +72,7 @@ describe('a service', () => {
 
   it('does not start without its port, nor without the one for health checks', async () => {
     const taken = createServer().listen(0);
-    cleanup.push(() => taken.close());
+    onTestFinished(() => void taken.close());
     await once(taken, 'listening');
     const { port } = taken.address() as { port: number };
 

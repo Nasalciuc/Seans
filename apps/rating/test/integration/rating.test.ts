@@ -53,6 +53,9 @@ const days = () => ({
 });
 
 describe('rating', () => {
+  /** Closed at the end, the last first, also when only a part of it could be opened. */
+  const opened = new AsyncDisposableStack();
+  afterAll(() => opened.disposeAsync());
   const announced: EventEnvelope<'rating.film.updated'>[] = [];
   const missing = new Set<string>();
   const releases = new Map<string, Partial<Film>>();
@@ -68,21 +71,25 @@ describe('rating', () => {
     },
   };
   let fake: Awaited<ReturnType<typeof startFakeService>>;
-  let broker: Awaited<ReturnType<typeof createTestBroker>>;
   /** Of the catalogue. */
   let bus: EventBus;
-  let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let sql: Client;
   let app: INestApplicationContext;
   let rating: GrpcClient<typeof RatingServiceService>;
 
   beforeAll(async () => {
-    broker = await createTestBroker();
+    const broker = await createTestBroker();
+    opened.defer(broker.drop);
     bus = new EventBus(broker.url, 'catalog', testLogger);
-    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
+    opened.defer(() => bus.close());
+    const migrations = fileURLToPath(new URL('../../drizzle', import.meta.url));
+    const database = await createTestDatabase(migrations);
+    opened.defer(database.drop);
     sql = new Client({ connectionString: database.url });
+    opened.defer(() => sql.end());
     await sql.connect();
     fake = await startFakeService(CatalogServiceService, catalog);
+    opened.defer(fake.stop);
     await bus.subscribe({
       'rating.film.updated': async (event) => {
         announced.push(event);
@@ -96,16 +103,9 @@ describe('rating', () => {
       CATALOG_URL: fake.url,
     });
     app = await createService(serviceOptions(config, testLogger));
+    opened.defer(() => app.close());
     rating = createGrpcClient(RatingServiceService, `127.0.0.1:${port}`);
-  });
-  afterAll(async () => {
-    rating?.close();
-    await app?.close();
-    await bus.close();
-    await broker.drop();
-    fake.stop();
-    await sql.end();
-    await database.drop();
+    opened.defer(() => rating.close());
   });
 
   const statsOf = async (filmId: string) =>

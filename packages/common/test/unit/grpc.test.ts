@@ -17,6 +17,7 @@ const identity = { accountId: 'a-1', sessionId: 's-1', role: 'user' as const };
 
 describe('gRPC client', () => {
   const server = new grpc.Server();
+  afterAll(() => server.forceShutdown());
   let client: ReturnType<typeof createGrpcClient<typeof UsersServiceService>>;
   let seen: grpc.Metadata;
   let failures: DomainError[] = [];
@@ -43,10 +44,7 @@ describe('gRPC client', () => {
     );
     client = createGrpcClient(UsersServiceService, `127.0.0.1:${port}`);
   });
-  afterAll(() => {
-    client.close();
-    server.forceShutdown();
-  });
+  afterAll(() => client?.close());
 
   it('carries identity and request id, and returns a typed answer', async () => {
     const answer = await runInContext({ requestId: 'req-12345678' }, () =>

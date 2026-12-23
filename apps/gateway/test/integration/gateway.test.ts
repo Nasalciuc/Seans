@@ -1,6 +1,5 @@
-import type { INestApplicationContext } from '@nestjs/common';
 import { DomainError } from '@seans/common/errors';
-import { type Metadata, requireIdentity } from '@seans/common/grpc';
+import { type GrpcService, type Metadata, requireIdentity } from '@seans/common/grpc';
 import { createService } from '@seans/common/service';
 import {
   createTestKeys,
@@ -42,6 +41,9 @@ const details = {
 };
 
 describe('gateway', () => {
+  /** Closed at the end, the last first, also when only a part of it could be opened. */
+  const opened = new AsyncDisposableStack();
+  afterAll(() => opened.disposeAsync());
   const keys = createTestKeys();
   const signer = new AccessTokenSigner(keys.privateKey, 900);
   const identity = {
@@ -57,41 +59,36 @@ describe('gateway', () => {
   const users: FakeHandlers<typeof UsersServiceService> = {};
   const catalog: FakeHandlers<typeof CatalogServiceService> = {};
   const rating: FakeHandlers<typeof RatingServiceService> = {};
-  const fakes: { stop(): void }[] = [];
-  const running: INestApplicationContext[] = [];
   let base: string;
   /** One instance, by its address. `TRUSTED_PROXIES` are those it lets speak for a visitor. */
   let start: (TRUSTED_PROXIES?: string) => Promise<string>;
 
   beforeAll(async () => {
-    const started = await Promise.all([
-      startFakeService(AuthServiceService, auth),
-      startFakeService(UsersServiceService, users),
-      startFakeService(CatalogServiceService, catalog),
-      startFakeService(RatingServiceService, rating),
-    ]);
-    fakes.push(...started);
-    const [authUrl, usersUrl, catalogUrl, ratingUrl] = started.map((fake) => fake.url);
+    const fake = async <S extends GrpcService>(definition: S, handlers: FakeHandlers<S>) => {
+      const service = await startFakeService(definition, handlers);
+      opened.defer(service.stop);
+      return service.url;
+    };
+    const services = {
+      AUTH_URL: await fake(AuthServiceService, auth),
+      USERS_URL: await fake(UsersServiceService, users),
+      CATALOG_URL: await fake(CatalogServiceService, catalog),
+      RATING_URL: await fake(RatingServiceService, rating),
+    };
     start = async (TRUSTED_PROXIES) => {
       const port = await freePort();
       const config = readConfig({
+        ...services,
         HTTP_PORT: String(port),
-        AUTH_URL: authUrl,
-        USERS_URL: usersUrl,
-        CATALOG_URL: catalogUrl,
-        RATING_URL: ratingUrl,
         REDIS_STATE_URL: testUrls.redis,
         ACCESS_PUBLIC_KEYS: keys.publicKey,
         TRUSTED_PROXIES,
       });
-      running.push(await createService(serviceOptions(config, testLogger)));
+      const app = await createService(serviceOptions(config, testLogger));
+      opened.defer(() => app.close());
       return `http://127.0.0.1:${port}/api/v1`;
     };
     base = await start();
-  });
-  afterAll(async () => {
-    await Promise.all(running.map((instance) => instance.close()));
-    for (const fake of fakes) fake.stop();
   });
   beforeEach(() => {
     for (const handlers of [auth, users, catalog, rating] as Record<string, unknown>[]) {
