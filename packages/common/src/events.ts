@@ -115,7 +115,10 @@ export class EventBus {
   private readonly publisher: ChannelWrapper;
   private readonly consumers: ChannelWrapper[] = [];
   private readonly retryDelaysMs: readonly number[];
-  /** Messages on their way, and whether the broker sent them back because no queue takes them. */
+  /**
+   * What is on its way, and whether the broker sent it back because no queue takes it. By attempt
+   * and not by event: the outbox may send one again while the first copy is still travelling.
+   */
   private readonly onTheWay = new Map<string, { returned: boolean }>();
   private readonly inWork = new Set<Promise<void>>();
 
@@ -135,8 +138,8 @@ export class EventBus {
       setup: async (channel: ConfirmChannel) => {
         // The broker sends a message back before it confirms it.
         channel.on('return', ({ properties }) => {
-          const message = this.onTheWay.get(properties.messageId);
-          if (message) message.returned = true;
+          const attempt = this.onTheWay.get(properties.correlationId);
+          if (attempt) attempt.returned = true;
         });
         await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
       },
@@ -171,23 +174,25 @@ export class EventBus {
       version: 1,
       data,
     };
-    const message = { returned: false };
-    this.onTheWay.set(envelope.id, message);
+    const correlationId = crypto.randomUUID();
+    const attempt = { returned: false };
+    this.onTheWay.set(correlationId, attempt);
     try {
       await this.publisher.publish(EXCHANGE, type, Buffer.from(JSON.stringify(envelope)), {
         contentType: 'application/json',
         messageId: envelope.id,
+        correlationId,
         type,
         persistent: true,
         mandatory: true,
       });
-      if (message.returned) throw new NoQueueError(type);
+      if (attempt.returned) throw new NoQueueError(type);
       eventsPublished.inc({ type, outcome: 'ok' });
     } catch (error) {
       eventsPublished.inc({ type, outcome: 'failed' });
       throw error;
     } finally {
-      this.onTheWay.delete(envelope.id);
+      this.onTheWay.delete(correlationId);
     }
   }
 
