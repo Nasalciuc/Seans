@@ -5,9 +5,10 @@ renewal is a write, and a release brings everyone back in the same minute. If no
 stolen cookie works for 30 days and nobody notices.
 
 **Decision.** The refresh token is signed and checked without the database. It is replaced only
-when it is older than a day: one write per person per day. If an already replaced token shows up
-again, the session was copied, so all of it is closed. During a release, rotation can be suspended
-with a switch in Valkey, which works only if it was given an expiry:
+when it is older than a day: about one write a day for each device in use, and one more when two of
+its tabs renew at the same moment. If an already replaced token shows up again, the session was
+copied, so all of it is closed. During a release, rotation can be suspended with a switch in
+Valkey, which works only if it was given an expiry:
 `SET lever:auth:suspend-rotation 1 EX 3600`.
 
 There are two exceptions, and in both the token before the current one is traded for the current
