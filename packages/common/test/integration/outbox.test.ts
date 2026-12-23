@@ -104,7 +104,7 @@ describe('outbox', () => {
     const background = relay();
     background.start();
     try {
-      await eventually(async () => expect(received).toHaveLength(1), 1000);
+      await eventually(async () => expect(received).toHaveLength(1));
     } finally {
       await background.stop();
     }
