@@ -14,9 +14,9 @@ export type ErrorCode =
 export type ErrorDetails = Record<string, string | number | boolean | string[]>;
 
 /**
- * A failure the caller is meant to see. `reason` is stable and machine-readable
- * ("otp_wrong"); the interface turns it into a sentence. Anything else that is thrown
- * becomes INTERNAL and only shows up in the logs.
+ * A failure the caller is meant to see. `reason` is stable and machine-readable, in the form of
+ * `otp_wrong`: any other form does not get from one service to the next. The interface turns it
+ * into a sentence. Anything else that is thrown becomes INTERNAL and only shows up in the logs.
  */
 export class DomainError extends Error {
   override readonly name = 'DomainError';

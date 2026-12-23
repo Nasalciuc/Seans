@@ -27,6 +27,7 @@ type Response<M> = M extends { responseDeserialize: (value: Buffer) => infer T }
 export interface CallOptions {
   /** On whose behalf. Only the gateway sets it, after checking the token. */
   identity?: Identity | undefined;
+  /** For all of it, the second try included. */
   deadlineMs?: number;
   /** One more try if the service is unreachable. Only for calls that are safe to repeat. */
   retry?: boolean;
@@ -147,29 +148,38 @@ export function createGrpcClient<S extends GrpcService>(
     ...channel,
   });
 
-  const call = (method: UnaryDefinition, request: unknown, options: CallOptions) =>
+  const call = (
+    method: UnaryDefinition,
+    request: unknown,
+    identity: Identity | undefined,
+    deadline: number,
+  ) =>
     new Promise<unknown>((resolve, reject) => {
       client.makeUnaryRequest(
         method.path,
         method.requestSerialize,
         method.responseDeserialize,
         request,
-        metadataFor(options.identity),
-        { deadline: Date.now() + (options.deadlineMs ?? DEFAULT_DEADLINE_MS) },
+        metadataFor(identity),
+        { deadline },
         (error, response) => (error ? reject(fromGrpcError(error)) : resolve(response)),
       );
     });
 
   const methods = Object.entries(service).map(([name, method]) => [
     name,
-    async (request: unknown, options: CallOptions = {}) => {
+    async (
+      request: unknown,
+      { identity, deadlineMs = DEFAULT_DEADLINE_MS, retry = false }: CallOptions = {},
+    ) => {
+      const deadline = Date.now() + deadlineMs;
       try {
-        return await call(method, request, options);
+        return await call(method, request, identity, deadline);
       } catch (error) {
         const unreachable = error instanceof DomainError && error.code === 'UNAVAILABLE';
-        if (!options.retry || !unreachable) throw error;
+        if (!retry || !unreachable) throw error;
         await sleep(50 + Math.random() * 100);
-        return call(method, request, options);
+        return call(method, request, identity, deadline);
       }
     },
   ]);

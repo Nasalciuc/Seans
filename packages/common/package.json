@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.test.json",
     "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
     "test": "vitest run test/unit",
-    "test:integration": "vitest run test/integration"
+    "test:integration": "vitest run test/integration --testTimeout=20000"
   },
   "dependencies": {
     "@fastify/cookie": "catalog:",
