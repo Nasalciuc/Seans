@@ -59,6 +59,18 @@ export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
   }
 
   async poll(): Promise<void> {
+    // First, so that the lever works also while the database is down.
+    await this.readLever();
+    await this.readClosed();
+  }
+
+  private async readLever(): Promise<void> {
+    // Negative if it is not set, or if it was set without an end.
+    const left = await this.redis.pttl(SUSPEND_ROTATION_KEY).catch(() => undefined);
+    if (left !== undefined) this.suspendedUntil = Date.now() + left;
+  }
+
+  private async readClosed(): Promise<void> {
     const startedAt = Date.now();
     const rows = await this.db
       .select({ id: sessions.id, expiresAt: sessions.expiresAt })
@@ -67,9 +79,5 @@ export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
     for (const row of rows) this.closed.set(row.id, row.expiresAt.getTime());
     this.readSince = new Date(startedAt - OVERLAP_MS);
     for (const [id, expiresAt] of this.closed) if (expiresAt < startedAt) this.closed.delete(id);
-
-    // Negative if it is not set, or if it was set without an end.
-    const left = await this.redis.pttl(SUSPEND_ROTATION_KEY).catch(() => undefined);
-    if (left !== undefined) this.suspendedUntil = Date.now() + left;
   }
 }
