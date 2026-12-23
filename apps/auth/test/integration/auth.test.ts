@@ -2,12 +2,12 @@ import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus } from '@seans/common/events';
 import { createGrpcClient, type GrpcClient, type Identity } from '@seans/common/grpc';
-import { createRedis } from '@seans/common/redis';
+import { createRedis, type Redis } from '@seans/common/redis';
 import { createService } from '@seans/common/service';
 import {
+  createTestBroker,
   createTestDatabase,
   createTestKeys,
-  deleteQueues,
   eventually,
   freePort,
   testLogger,
@@ -18,7 +18,7 @@ import { AccessTokenVerifier, RefreshTokens } from '@seans/common/tokens';
 import { AuthServiceService } from '@seans/contracts/auth';
 import type { OtpRequested } from '@seans/contracts/events';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { serviceOptions } from '../../src/auth.module.js';
 import { readConfig } from '../../src/config.js';
 import { SessionGuard, SUSPEND_ROTATION_KEY } from '../../src/session-guard.js';
@@ -34,9 +34,9 @@ describe('auth', () => {
   const accessTokens = new AccessTokenVerifier(keys.publicKey);
   const refreshTokens = new RefreshTokens(refreshSecret);
   const redis = createRedis(testUrls.redis, 'test', testLogger);
-  const mailboxName = uniqueName('mailbox');
-  const mailbox = new EventBus(testUrls.rabbitmq, mailboxName, testLogger);
   const mail: OtpRequested[] = [];
+  let broker: Awaited<ReturnType<typeof createTestBroker>>;
+  let mailbox: EventBus;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let db: Client;
   let app: INestApplicationContext;
@@ -51,7 +51,7 @@ describe('auth', () => {
       GRPC_PORT: String(grpc),
       DATABASE_URL: database.url,
       REDIS_STATE_URL: testUrls.redis,
-      RABBITMQ_URL: testUrls.rabbitmq,
+      RABBITMQ_URL: broker.url,
       ACCESS_PRIVATE_KEY: keys.privateKey,
       REFRESH_SECRETS: refreshSecret,
       OTP_PEPPER: 'p'.repeat(40),
@@ -69,6 +69,8 @@ describe('auth', () => {
     // The last test cuts every connection, this one as well.
     db.on('error', () => {});
     await db.connect();
+    broker = await createTestBroker();
+    mailbox = new EventBus(broker.url, 'mailbox', testLogger);
     await mailbox.subscribe({
       'auth.otp.requested': async (event) => {
         mail.push(event.data);
@@ -84,7 +86,7 @@ describe('auth', () => {
     auth?.close();
     await app?.close();
     await mailbox.close();
-    await deleteQueues(mailboxName);
+    await broker.drop();
     await redis.del(SUSPEND_ROTATION_KEY);
     redis.disconnect();
     await db.end().catch(() => {});
@@ -288,6 +290,18 @@ describe('auth', () => {
       await app.get(SessionGuard).poll();
       expect(newRefreshToken(await refresh(dayOld))).toBeDefined();
       await redis.del(SUSPEND_ROTATION_KEY);
+    });
+
+    it('lets the lever run out also when nobody can be asked about it', async () => {
+      const guard = app.get(SessionGuard);
+      await redis.set(SUSPEND_ROTATION_KEY, '1', 'PX', 700);
+      await guard.poll();
+      const { redis: valkey } = guard as unknown as { redis: Redis };
+      valkey.disconnect();
+      onTestFinished(() => valkey.connect());
+      await guard.poll();
+      expect(guard.rotationSuspended).toBe(true);
+      await eventually(async () => expect(guard.rotationSuspended).toBe(false), 1500);
     });
 
     it('answers only our own site', async () => {

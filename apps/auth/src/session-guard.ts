@@ -23,7 +23,8 @@ const OVERLAP_MS = 60_000;
 export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
   private readonly closed = new Map<string, number>();
   private readSince = new Date(0);
-  private suspended = false;
+  /** The key ends by itself, and so does this, even if nobody can be asked about it any more. */
+  private suspendedUntil = 0;
   private readonly job: Periodic;
 
   constructor(
@@ -54,7 +55,7 @@ export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
   }
 
   get rotationSuspended(): boolean {
-    return this.suspended;
+    return Date.now() < this.suspendedUntil;
   }
 
   async poll(): Promise<void> {
@@ -68,9 +69,7 @@ export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
     for (const [id, expiresAt] of this.closed) if (expiresAt < startedAt) this.closed.delete(id);
 
     // Negative if it is not set, or if it was set without an end.
-    this.suspended = await this.redis
-      .pttl(SUSPEND_ROTATION_KEY)
-      .then((left) => left > 0)
-      .catch(() => this.suspended);
+    const left = await this.redis.pttl(SUSPEND_ROTATION_KEY).catch(() => undefined);
+    if (left !== undefined) this.suspendedUntil = Date.now() + left;
   }
 }
