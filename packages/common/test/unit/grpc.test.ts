@@ -78,9 +78,9 @@ describe('gRPC client', () => {
     nobody.close();
   });
 
-  it('is not brought down by details it cannot read', () => {
+  it.each(['{"cut', 'null', '[1]', '"text"'])('is not brought down by the details %s', (raw) => {
     const metadata = new grpc.Metadata();
-    metadata.set('error-details-bin', Buffer.from('{"cut'));
+    metadata.set('error-details-bin', Buffer.from(raw));
     const error = Object.assign(new Error(), {
       code: grpc.status.NOT_FOUND,
       details: 'no_such_film',
@@ -147,21 +147,24 @@ describe('replicas', () => {
     const client = createGrpcClient(UsersServiceService, `users.test:${port}`, {
       'grpc.dns_min_time_between_resolutions_ms': 50,
     });
-    await client.getMe({});
+    // Connections live so little here that a call can be refused by two of them in a row. The
+    // gateway tries its reads once more, and so does this.
+    const call = () => client.getMe({}, { retry: true });
+    await call();
     expect(served.get(second)).toBeUndefined();
 
     await start(second, port);
     addresses.push({ address: second, family: 4 });
     await vi.waitFor(
       async () => {
-        await client.getMe({});
+        await call();
         expect(served.get(second)).toBeGreaterThan(0);
       },
       { timeout: 5000, interval: 10 },
     );
 
     served.clear();
-    for (let i = 0; i < 100; i++) await client.getMe({});
+    for (let i = 0; i < 100; i++) await call();
     client.close();
     for (const host of HOSTS) expect(served.get(host), host).toBeGreaterThan(25);
   });
