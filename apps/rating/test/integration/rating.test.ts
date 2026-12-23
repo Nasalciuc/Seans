@@ -178,6 +178,13 @@ describe('rating', () => {
       );
     });
 
+    it('finds a film however its number is written', async () => {
+      const filmId = crypto.randomUUID();
+      const { countsAt } = await rating.putVote({ filmId, value: 7 }, person());
+      expect(countsAt, 'the account is old enough').toBeUndefined();
+      await eventually(async () => expect((await statsOf(filmId.toUpperCase()))?.votes).toBe(1));
+    });
+
     it('answers for a film nobody voted for', async () => {
       const filmId = crypto.randomUUID();
       const nothing = Array<number>(10).fill(0);

@@ -45,8 +45,7 @@ export class RatingController implements GrpcHandlers<typeof RatingServiceServic
     const { accountId } = requireIdentity(metadata);
     const { filmId, value } = parse(voteSchema, request);
     await this.films.mustBeOut(filmId);
-    const countsAt = await this.votes.put(accountId, filmId, value);
-    return { countsAt: countsAt > new Date() ? countsAt : undefined };
+    return { countsAt: await this.votes.put(accountId, filmId, value) };
   }
 
   async deleteVote(request: DeleteVoteRequest, metadata: Metadata) {
@@ -57,7 +56,8 @@ export class RatingController implements GrpcHandlers<typeof RatingServiceServic
 
   /** Every film asked for gets an answer; no votes is an answer too. */
   async getFilmStats(request: GetFilmStatsRequest) {
-    const ids = parse(z.array(z.uuid()).max(100), request.filmIds);
+    // Written as Postgres writes them, or a film would not be found below.
+    const ids = parse(z.array(z.uuid().toLowerCase()).max(100), request.filmIds);
     const found = new Map((await this.votes.stats(ids)).map((stats) => [stats.filmId, stats]));
     return {
       stats: ids.map((id) => {
