@@ -6,10 +6,11 @@ entryPoints:
       respondingTimeouts:
         readTimeout: 15s
         idleTimeout: 90s
-    # Traefik writes the client's address itself and ignores what the client claims. Behind a
-    # CDN, list the CDN's own addresses here, and only those:
+    # Traefik writes the visitor's address itself, in X-Real-Ip, and ignores what the visitor
+    # claims. Behind a proxy that handles HTTPS or a CDN, list its own addresses here, and only
+    # those. It has to send the visitor's address in X-Real-Ip:
     # forwardedHeaders:
-    #   trustedIPs: ["173.245.48.0/20", "…"]
+    #   trustedIPs: ["10.0.0.5"]
   ops:
     address: ":9090"
 

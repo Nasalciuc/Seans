@@ -62,3 +62,4 @@ services:
     secrets: [tmdb_token]
     networks: [app, outbound]
     healthcheck: { disable: true }
+    depends_on: { catalog: { condition: service_healthy } }
