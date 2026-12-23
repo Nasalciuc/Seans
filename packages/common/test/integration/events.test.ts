@@ -28,17 +28,19 @@ describe('EventBus', () => {
   it('delivers to every service, once per service', async () => {
     const received: string[] = [];
     const listen = (name: string) => async (event: EventEnvelope<'rating.film.updated'>) => {
-      if (event.data.filmId === data.filmId) received.push(name);
+      received.push(`${name}: ${event.data.votes}`);
     };
     await bus('one').subscribe({ 'rating.film.updated': listen('one') });
     await bus('one').subscribe({ 'rating.film.updated': listen('one') });
     await bus('two').subscribe({ 'rating.film.updated': listen('two') });
 
-    await bus('sender').publish('rating.film.updated', data);
-
-    await eventually(async () => expect(received.toSorted()).toEqual(['one', 'two']));
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(received).toHaveLength(2);
+    const sender = bus('sender');
+    await sender.publish('rating.film.updated', data);
+    // The queues keep the order: a second copy of the first event would come before this one.
+    await sender.publish('rating.film.updated', { ...data, votes: 4 });
+    await eventually(async () =>
+      expect(received.toSorted()).toEqual(['one: 3', 'one: 4', 'two: 3', 'two: 4']),
+    );
   });
 
   it('retries with a pause, then succeeds', async () => {
@@ -92,7 +94,9 @@ describe('EventBus', () => {
 
   it('does not call an event sent when no queue takes it', async () => {
     const sender = bus('sender');
-    await expect(sender.publish('rating.film.updated', data)).rejects.toThrow('no queue');
+    // Twice at the same moment, as the outbox can do: each of them has to hear of it.
+    const copies = [1, 2].map(() => sender.publish('rating.film.updated', data, { id: 'evt-0' }));
+    for (const copy of copies) await expect(copy).rejects.toThrow('no queue');
 
     const received: string[] = [];
     await bus('late').subscribe({
@@ -105,19 +109,24 @@ describe('EventBus', () => {
   it('finishes the event in work before it stops', async () => {
     const service = 'slow';
     const consumer = bus(service);
-    let started = false;
-    let finished = false;
+    const work = Promise.withResolvers<void>();
+    opened.defer(() => work.resolve());
+    const started = vi.fn();
     await consumer.subscribe({
-      'rating.film.updated': async () => {
-        started = true;
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        finished = true;
+      'rating.film.updated': () => {
+        started();
+        return work.promise;
       },
     });
     await bus('sender').publish('rating.film.updated', data);
-    await eventually(async () => expect(started).toBe(true));
-    await consumer.stopConsuming();
-    expect(finished).toBe(true);
+    await eventually(async () => expect(started).toHaveBeenCalled());
+
+    const stopped = vi.fn();
+    const stopping = consumer.stopConsuming().then(stopped);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(stopped).not.toHaveBeenCalled();
+    work.resolve();
+    await stopping;
     await consumer.close();
     expect(await waiting(service)).toBe(0);
   });
@@ -126,14 +135,12 @@ describe('EventBus', () => {
     const service = 'cut';
     const consumer = bus(service);
     const started: string[] = [];
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const work = Promise.withResolvers<void>();
+    opened.defer(() => work.resolve());
     await consumer.subscribe({
       'rating.film.updated': async ({ id }) => {
         started.push(id);
-        if (started.length === 1) await held;
+        if (started.length === 1) await work.promise;
       },
     });
     const sender = bus('sender');
@@ -147,12 +154,12 @@ describe('EventBus', () => {
     await eventually(async () => expect(started).toEqual(['evt-3', 'evt-3']));
     const cutAgain = vi.fn();
     connection.on('disconnect', cutAgain);
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(cutAgain).not.toHaveBeenCalled();
+    work.resolve();
 
+    // Sent after that answer, so by the time it is here the broker has had its say.
     await sender.publish('rating.film.updated', data, { id: 'evt-4' });
     await eventually(async () => expect(started).toEqual(['evt-3', 'evt-3', 'evt-4']));
+    expect(cutAgain).not.toHaveBeenCalled();
     await consumer.close();
     expect(await waiting(service)).toBe(0);
   });

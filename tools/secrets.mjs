@@ -16,12 +16,15 @@ const random = (bytes = 32) => randomBytes(bytes).toString('base64url');
 
 const created = [];
 function secret(name, make) {
-  if (existsSync(pathOf(name))) return;
-  // Under another name first: a run that is cut short must not leave half a file behind.
-  // Containers run as another user and must be able to read it; the folder is closed.
-  writeFileSync(`${pathOf(name)}.new`, make(), { mode: 0o644 });
-  renameSync(`${pathOf(name)}.new`, pathOf(name));
-  created.push(name);
+  if (!existsSync(pathOf(name))) {
+    // Under another name first: a run that is cut short must not leave half a file behind.
+    writeFileSync(`${pathOf(name)}.new`, make());
+    renameSync(`${pathOf(name)}.new`, pathOf(name));
+    created.push(name);
+  }
+  // Containers run as another user and must be able to read it; the folder is closed. Said each
+  // time, because a strict umask takes it back, here and in files that were put here by hand.
+  chmodSync(pathOf(name), 0o644);
 }
 
 /** The same secret in two files. The second is made from the first, now or in a later run. */

@@ -1,6 +1,5 @@
-# Only the databases, the queue and the mailbox, for running the services from an editor:
-#
-#   pnpm infra && pnpm migrate && pnpm dev
+# Only the databases, the queue and the mailbox: for the tests, and for running the services from
+# an editor. `pnpm infra` starts them.
 #
 # Passwords are the names of the roles, and every port is open to this computer only. None of
 # them is used by the demo, so both can run at the same time.

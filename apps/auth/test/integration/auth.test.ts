@@ -40,6 +40,10 @@ describe('auth', () => {
   const redis = createRedis(testUrls.redis, 'test', testLogger);
   opened.defer(() => redis.disconnect());
   opened.defer(async () => void (await redis.del(SUSPEND_ROTATION_KEY)));
+  /** New ones each time: how many codes an address was sent is remembered for an hour. */
+  const newEmail = (name = 'ana') => `${uniqueName(name)}@seans.test`;
+  const newIp = () => uniqueName('ip');
+  const [boss, chief, deputy] = [newEmail('boss'), newEmail('chief'), newEmail('deputy')];
   const mail: OtpRequested[] = [];
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -86,15 +90,13 @@ describe('auth', () => {
         mail.push(event.data);
       },
     });
-    const started = await start('boss@seans.test,chief@seans.test,deputy@seans.test');
+    const started = await start([boss, chief, deputy].join());
     app = started.instance;
     refreshUrl = started.refreshUrl;
     auth = createGrpcClient(AuthServiceService, `127.0.0.1:${started.grpc}`);
     opened.defer(() => auth.close());
   });
 
-  const newEmail = () => `${uniqueName('ana')}@seans.test`;
-  const newIp = () => uniqueName('ip');
   /** Asks for a code and waits for that one: an earlier one to the same address does not count. */
   async function requestCode(email: string, ip = newIp()) {
     const before = mail.length;
@@ -185,12 +187,17 @@ describe('auth', () => {
       });
     });
 
-    it('a stranger typing my address cannot lock me out', async () => {
+    it('a stranger typing my address cannot lock me out, be it in a hurry or patiently', async () => {
       const [email, stranger] = [newEmail(), newIp()];
-      await requestCode(email, stranger);
-      for (let i = 0; i < 40; i++) {
-        await expect(auth.sendOtp({ email, locale: 'ro', ip: stranger })).rejects.toThrow();
+      const ask = () => auth.sendOtp({ email, locale: 'ro', ip: stranger });
+      const aMinutePasses = () => redis.del(`rl:otp_resend:${stranger}|${email}`);
+      for (let i = 0; i < 5; i++) {
+        await ask();
+        await expect(ask()).rejects.toMatchObject({ reason: 'otp_wait' });
+        await aMinutePasses();
       }
+      await expect(ask()).rejects.toMatchObject({ reason: 'otp_too_many' });
+      for (let i = 0; i < 40; i++) await expect(ask()).rejects.toThrow();
       await expect(login(email)).resolves.toMatchObject({ isNewAccount: true });
     });
 
@@ -357,7 +364,7 @@ describe('auth', () => {
     });
 
     it('gives administrators a shorter token', async () => {
-      const { claims } = await login('boss@seans.test');
+      const { claims } = await login(boss);
       expect(claims.role).toBe('admin');
       expect(claims.expiresAt - claims.issuedAt).toBe(300);
     });
@@ -368,18 +375,18 @@ describe('auth', () => {
       (await db.query('SELECT role FROM accounts WHERE email = $1', [email])).rows[0]?.role;
 
     it('loses the role and the sessions together, or neither', async () => {
-      const { refreshToken } = await login('chief@seans.test');
-      const withoutChief = 'boss@seans.test,deputy@seans.test';
+      const { refreshToken } = await login(chief);
+      const withoutChief = [boss, deputy].join();
 
       await db.query(
         'ALTER TABLE sessions ADD CONSTRAINT broken CHECK (revoked_at IS NULL) NOT VALID',
       );
       await expect(start(withoutChief)).rejects.toThrow();
-      expect(await roleOf('chief@seans.test')).toBe('admin');
+      expect(await roleOf(chief)).toBe('admin');
 
       await db.query('ALTER TABLE sessions DROP CONSTRAINT broken');
       const next = await start(withoutChief);
-      expect(await roleOf('chief@seans.test')).toBe('user');
+      expect(await roleOf(chief)).toBe('user');
       expect((await refresh(refreshToken, {}, next.refreshUrl)).status).toBe(401);
     });
 
@@ -398,9 +405,9 @@ describe('auth', () => {
           WHERE datname = current_database() AND wait_event_type = 'Lock'`);
         expect(rowCount).toBe(count);
       };
-      const loggingIn = login('deputy@seans.test');
+      const loggingIn = login(deputy);
       await eventually(() => waiting(1));
-      const starting = start('boss@seans.test');
+      const starting = start(boss);
       await Promise.race([starting, eventually(() => waiting(2))]);
       await db.query('SELECT pg_advisory_unlock(1)');
 

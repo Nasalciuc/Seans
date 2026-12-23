@@ -1,5 +1,6 @@
 import { DomainError } from '@seans/common/errors';
 import { type GrpcService, type Metadata, requireIdentity } from '@seans/common/grpc';
+import { createRedis } from '@seans/common/redis';
 import { createService } from '@seans/common/service';
 import {
   createTestKeys,
@@ -89,6 +90,11 @@ describe('gateway', () => {
       return `http://127.0.0.1:${port}/api/v1`;
     };
     base = await start();
+
+    // How often this computer has tried a code is remembered for ten minutes, across runs.
+    const redis = createRedis(testUrls.redis, 'test', testLogger);
+    await redis.del('rl:verify:127.0.0.1');
+    redis.disconnect();
   });
   beforeEach(() => {
     for (const handlers of [auth, users, catalog, rating] as Record<string, unknown>[]) {

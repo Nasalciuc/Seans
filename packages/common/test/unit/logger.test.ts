@@ -54,8 +54,9 @@ describe('logs', () => {
   it('do not borrow the words of an error when none were given', () => {
     lines.length = 0;
     logger.error(new Error('no such person: ana@example.com'));
+    logger.error(new Error('no such person: ana@example.com'), undefined);
     logger.error({ err: new Error('no such person: ana@example.com') });
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(lines.join()).not.toContain('ana@example.com');
     expect(lines.join()).toContain('no such person: [email]');
   });
