@@ -117,6 +117,13 @@ describe('gRPC client', () => {
     // The pause between them was 150 ms.
     const [first, second] = deadlines;
     expect(Number(second) - Number(first)).toBeLessThan(100);
+
+    // Not enough for the pause: what the first one said is the answer.
+    failures = [new DomainError('UNAVAILABLE', 'busy')];
+    deadlines.length = 0;
+    const hurried = client.getMe({}, { retry: true, deadlineMs: 140 });
+    await expect(hurried).rejects.toMatchObject({ reason: 'busy' });
+    expect(deadlines).toHaveLength(1);
   });
 });
 
