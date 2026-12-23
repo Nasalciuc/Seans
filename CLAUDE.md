@@ -8,7 +8,7 @@ the interface is in Romanian and Russian.
 ```bash
 pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every commit
 pnpm infra             # databases, queue and mailbox, for the next line
-pnpm test:integration  # with the TEST_* variables from .github/workflows/ci.yaml
+pnpm test:integration
 
 pnpm gen               # after a change in packages/contracts/proto
 ```
