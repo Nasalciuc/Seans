@@ -256,7 +256,7 @@ describe('gateway', () => {
 
     it('hides what went wrong inside', async () => {
       catalog.listGenres = () => {
-        throw new Error('password=hunter2');
+        throw new DomainError('INTERNAL', 'password=hunter2');
       };
       const response = await get('/genres');
       expect(response.status).toBe(500);
