@@ -7,14 +7,14 @@ the interface is in Romanian and Russian.
 
 ```bash
 pnpm secrets           # once: keys and passwords, in .secrets
-pnpm infra             # only databases, queue and mailbox
+pnpm infra             # only databases, queue and mailbox: emails at :8026
 pnpm migrate && pnpm dev   # the services, from source
 
 pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every commit
-pnpm test:integration  # needs `pnpm infra` and the TEST_* variables from .github/workflows/ci.yaml
+pnpm test:integration  # needs `pnpm infra`
 
 pnpm gen               # after a change in packages/contracts/proto
-pnpm --filter @seans/auth db:generate   # after a change in a service's schema.ts
+pnpm --filter @seans/<service> db:generate   # after a change in its schema.ts
 ```
 
 ## Rules that hold the system together

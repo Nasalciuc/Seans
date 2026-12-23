@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { UsersServiceService } from '@seans/contracts/users';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrpcClient, grpcServerOptions } from '../../src/grpc.js';
 import { GrpcController } from '../../src/grpc-server.js';
 import { InfraModule } from '../../src/infra.js';
@@ -12,9 +12,12 @@ import { freePort, testLogger } from '../../src/testing.js';
 
 /** Every answer takes this long. */
 const SLOW_MS = 200;
+/** Notices when a call has arrived. */
+const arrived = vi.fn();
 
 class SlowController {
   async getMe() {
+    arrived();
     await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
     return { profile: { accountId: 'a-1', displayName: 'Ana', locale: 'ro' } };
   }
@@ -44,6 +47,7 @@ const startSlow = async (port: number) => {
 describe('a service', () => {
   const cleanup: (() => unknown)[] = [];
   afterEach(async () => {
+    arrived.mockClear();
     for (const work of cleanup.splice(0)) await work();
   });
 
@@ -51,7 +55,7 @@ describe('a service', () => {
     const { service, client } = await startSlow(await freePort());
     cleanup.push(() => client.close());
     const answer = client.getMe({});
-    await new Promise((resolve) => setTimeout(resolve, SLOW_MS / 4));
+    await vi.waitFor(() => expect(arrived).toHaveBeenCalled());
     await Promise.all([service.close(), expect(answer).resolves.toHaveProperty('profile')]);
   });
 
@@ -61,11 +65,14 @@ describe('a service', () => {
       () => client.close(),
       () => service.close(),
     );
+    // Once with all the time in the world, so that the next one finds the connection open.
+    await client.getMe({});
     const impatient = client.getMe({}, { deadlineMs: SLOW_MS / 4 });
     await expect(impatient).rejects.toMatchObject({ reason: 'service_timeout' });
-    await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
-    expect(await registry.metrics()).toMatch(
-      /grpc_server_duration_seconds_count\{method="getMe",code="CANCELLED"\} 1/,
+    await vi.waitFor(async () =>
+      expect(await registry.metrics()).toMatch(
+        /grpc_server_duration_seconds_count\{method="getMe",code="CANCELLED"\} 1/,
+      ),
     );
   });
 

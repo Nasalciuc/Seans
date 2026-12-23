@@ -5,7 +5,6 @@ import { InjectDb, InjectLogger } from '@seans/common/infra';
 import type { Logger } from '@seans/common/logger';
 import { Periodic } from '@seans/common/periodic';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
-import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { Mailer } from './mailer.js';
 import { deliveries } from './schema.js';
 import { otpMail } from './templates.js';
@@ -44,7 +43,8 @@ export class NotificationService implements OnModuleInit, OnApplicationShutdown 
    */
   private async sendCode({ id, data }: EventEnvelope<'auth.otp.requested'>): Promise<void> {
     const { email, code, locale, expiresAt } = data;
-    if (!(await this.claim(id, 'otp'))) return;
+    const claim = await this.claim(id, 'otp');
+    if (!claim) return;
     // Only now: the queue and the database have taken their time.
     if (expiresAt && expiresAt < new Date()) {
       this.logger.warn({ eventId: id }, 'the code expired before it could be sent');
@@ -54,14 +54,17 @@ export class NotificationService implements OnModuleInit, OnApplicationShutdown 
       await this.mailer.send(otpMail(email, code, locale));
     } catch (error) {
       // If this fails too, the claim runs out by itself.
-      await this.update(id, { claimedUntil: null }).catch(() => {});
+      await this.giveUp(id, claim).catch(() => {});
       throw error;
     }
-    await this.update(id, { sentAt: sql`now()` });
+    await this.db.update(deliveries).set({ sentAt: sql`now()` }).where(emailFor(id));
   }
 
-  /** False if it was sent already. Fails, to be tried again later, if someone is sending it now. */
-  private async claim(eventId: string, template: string): Promise<boolean> {
+  /**
+   * Until when the email is ours, as the database writes it. Null if it was sent already. Fails,
+   * to be tried again later, if someone is sending it now.
+   */
+  private async claim(eventId: string, template: string): Promise<string | null> {
     const claimedUntil = sql`now() + make_interval(secs => ${CLAIM_SECONDS})`;
     const claimed = await this.db
       .insert(deliveries)
@@ -74,16 +77,21 @@ export class NotificationService implements OnModuleInit, OnApplicationShutdown 
           or(isNull(deliveries.claimedUntil), lt(deliveries.claimedUntil, sql`now()`)),
         ),
       })
-      .returning({ eventId: deliveries.eventId });
-    if (claimed.length > 0) return true;
+      .returning({ until: sql<string>`${deliveries.claimedUntil}::text` });
+    if (claimed[0]) return claimed[0].until;
 
     const [known] = await this.db.select().from(deliveries).where(emailFor(eventId));
-    if (known?.sentAt) return false;
+    if (known?.sentAt) return null;
     throw new Error('another instance is sending this email');
   }
 
-  private update(eventId: string, changes: PgUpdateSetSource<typeof deliveries>) {
-    return this.db.update(deliveries).set(changes).where(emailFor(eventId));
+  /** Only our own claim. If it ran out meanwhile, someone else may be sending the email by now. */
+  private async giveUp(eventId: string, claim: string): Promise<void> {
+    const isOurs = sql`${deliveries.claimedUntil} = ${claim}::timestamptz`;
+    await this.db
+      .update(deliveries)
+      .set({ claimedUntil: null })
+      .where(and(emailFor(eventId), isOurs));
   }
 
   private async deleteOld(): Promise<void> {

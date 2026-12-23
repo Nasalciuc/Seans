@@ -2,7 +2,8 @@
 #
 #   pnpm infra && pnpm migrate && pnpm dev
 #
-# Passwords are the names of the roles, and every port is open to this computer only.
+# Passwords are the names of the roles, and every port is open to this computer only. None of
+# them is used by the demo, so both can run at the same time.
 name: seans-dev
 
 services:
@@ -54,7 +55,8 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.35.1
-    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+    # http://localhost:8026
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8026:8025"]
 
 volumes:
   postgres:
