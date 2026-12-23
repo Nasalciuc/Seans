@@ -10,9 +10,10 @@ const inTime: Middleware = {
 };
 
 /**
- * The same for everyone. Never sent with a token, or the CDN could not keep the answers.
+ * The same for everyone. Never sent with a token, or the CDN could not keep the answers. The
+ * browser asks every time: the copy it has may be from before a change made on this very page.
  */
-export const publicApi = createClient<paths>({ baseUrl: '' });
+export const publicApi = createClient<paths>({ baseUrl: '', cache: 'no-cache' });
 publicApi.use(inTime);
 
 /**
