@@ -1,4 +1,5 @@
-import { expect, login, newEmail, test, votesFor } from '../support';
+import type { Page } from '@playwright/test';
+import { codeFrom, expect, login, newEmail, test, votesFor } from '../support';
 
 test('a vote given before logging in is kept, saved and shown in the rating', async ({ page }) => {
   await page.goto('/ro/film/coffee-run');
@@ -48,6 +49,30 @@ test('a vote survives a lost connection', async ({ page, context, problems }) =>
   await expect(page.getByRole('radio', { name: /^7,/ })).toBeChecked();
   // The browser reports the failed request itself: that is the one error expected here.
   problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('ERR_INTERNET')));
+});
+
+test('a vote in one tab shows in the other, and the later one stays', async ({ page, context }) => {
+  await page.goto('/ro/intra?dupa=/ro/film/sprite-fright');
+  await login(page);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const seat = (tab: Page, value: number) =>
+    tab.getByRole('radio', { name: new RegExp(`^${value},`) });
+  await expect(other.getByRole('radio')).toHaveCount(10);
+
+  await seat(page, 4).click();
+  await expect(seat(other, 4)).toBeChecked();
+  await seat(other, 9).click();
+  await expect(seat(page, 9)).toBeChecked();
+
+  // Either tab may have sent it. Once nothing is waiting, what we see comes from the server.
+  const waiting = () =>
+    page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('seans.vote')));
+  await expect.poll(waiting).toEqual([]);
+  for (const tab of [page, other]) {
+    await tab.reload();
+    await expect(seat(tab, 9)).toBeChecked();
+  }
 });
 
 test('a review is written, shown as text, changed and deleted', async ({ page }) => {
@@ -192,9 +217,11 @@ test('a wrong code says how many tries are left', async ({ page, problems }) => 
   await page.getByRole('button', { name: 'Trimite codul' }).click();
   await expect(page.getByText('Adresa nu pare completă.')).toBeVisible();
 
-  await page.getByLabel('Adresa de email').fill(newEmail());
+  const email = newEmail();
+  await page.getByLabel('Adresa de email').fill(email);
   await page.getByRole('button', { name: 'Trimite codul' }).click();
-  await page.getByLabel('Codul din email').fill('000000');
+  const wrong = (await codeFrom(email)) === '000000' ? '111111' : '000000';
+  await page.getByLabel('Codul din email').fill(wrong);
   await expect(page.getByText('Mai ai 4 încercări.')).toBeVisible();
   problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('status of 400')));
 });

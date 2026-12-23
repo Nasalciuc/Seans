@@ -39,6 +39,9 @@ const server = load('compose.yaml');
 const demo = load('compose.override.yaml');
 const local = load('compose.infra.yaml');
 
+/** Down to the last number. Postgres has only two of them. */
+const EXACT_VERSION = /^(postgres:\d+|[\w./-]+:v?\d+\.\d+)\.\d+(-[a-z][\w-]*)?$/;
+
 /** Anyone but root, by name or by number. */
 const ORDINARY_USER = /^(?!(root|0+)(:|$))\w/;
 
@@ -137,7 +140,7 @@ describe('images', () => {
   it('are fixed to one exact version, the same everywhere', () => {
     const versions = new Map<string, Set<string>>();
     for (const image of images) {
-      expect(image).toMatch(/:v?\d+\.\d+/);
+      expect(image).toMatch(EXACT_VERSION);
       const [name, version] = image.split(':') as [string, string];
       versions.set(name, (versions.get(name) ?? new Set()).add(version));
     }
