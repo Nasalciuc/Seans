@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,12 @@ describe('pnpm secrets', () => {
   const run = () => spawnSync(process.execPath, [script, folder], { encoding: 'utf8' });
   const read = (name: string) => readFileSync(join(folder, name), 'utf8');
   const everything = () => readdirSync(folder).map((name) => [name, read(name)]);
+
+  it('closes the folder to everyone else, even one that was open', () => {
+    chmodSync(folder, 0o755);
+    run();
+    expect(statSync(folder).mode & 0o777).toBe(0o700);
+  });
 
   it('makes what is missing and never touches what is there', () => {
     expect(run().status).toBe(0);
