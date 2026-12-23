@@ -42,7 +42,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function FilmPage(props: Props) {
   const { locale, slug, t } = await openPage(props);
   const film = await findFilm(locale, slug);
-  const reviews = await getReviews(film.id).catch(() => ({ reviews: [], nextCursor: null }));
+  const reviews = await getReviews(film.id).catch(() => null);
   const upcoming = film.releaseAt !== null && new Date(film.releaseAt) > new Date();
   const genres = film.genres.map((genre) => genreInText(locale, genre.name)).join(', ');
 

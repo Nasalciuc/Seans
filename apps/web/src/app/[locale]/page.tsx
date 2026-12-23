@@ -4,7 +4,7 @@ import { GenrePills } from '@/features/catalogue/genre-pills';
 import { Hero } from '@/features/programme/hero';
 import { Week } from '@/features/programme/week';
 import { WatchlistButton } from '@/features/watchlist/watchlist-button';
-import { getFilm, getFilms, getGenres, getProgramme } from '@/shared/api/server';
+import { getEveryFilm, getFilm, getFilms, getGenres, getProgramme } from '@/shared/api/server';
 import { describe, openPage, type PageParams } from '@/shared/lib/page';
 import { addDays, dayOf, startOfDay } from '@/shared/lib/time';
 import { TicketGrid } from '@/shared/ui/ticket';
@@ -19,15 +19,15 @@ export async function generateMetadata(props: PageParams): Promise<Metadata> {
 export default async function ProgrammePage(props: PageParams) {
   const { locale, t } = await openPage(props);
   const today = dayOf(new Date());
-  const [week, later, catalogue, { genres }] = await Promise.all([
+  const [week, announced, catalogue, { genres }] = await Promise.all([
     getProgramme(locale, startOfDay(today), startOfDay(addDays(today, 7))),
-    getFilms({ locale, upcoming: 'true', sort: 'recent', limit: 60 }),
+    getEveryFilm({ locale, upcoming: 'true' }),
     getFilms({ locale, limit: 10 }),
     getGenres(locale),
   ]);
 
   const now = new Date().toISOString();
-  const [next] = [...week.films, ...later.films]
+  const [next] = [...week.films, ...announced]
     .filter((film) => film.releaseAt !== null && film.releaseAt > now)
     .toSorted((a, b) => (a.releaseAt ?? '').localeCompare(b.releaseAt ?? ''));
   const film = next && (await getFilm(locale, next.slug));

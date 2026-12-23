@@ -16,7 +16,7 @@ const FALLBACK = [
 ];
 
 type Props = Pick<Film, 'title' | 'slug' | 'posterUrl' | 'art'> & {
-  /** Above the title, in small letters. */
+  /** In a corner, in small letters. */
   children?: ReactNode;
   /** The first posters on a page load at once; the others when they come into view. */
   eager?: boolean;
@@ -27,14 +27,22 @@ type Props = Pick<Film, 'title' | 'slug' | 'posterUrl' | 'art'> & {
 export function Poster({ title, slug, posterUrl, art, children, eager = false, className }: Props) {
   if (posterUrl) {
     return (
-      <img
-        src={posterUrl}
-        alt=""
-        width={500}
-        height={750}
-        loading={eager ? 'eager' : 'lazy'}
-        className={clsx('aspect-2/3 w-full bg-line object-cover', className)}
-      />
+      <div className={clsx('@container relative aspect-2/3 w-full bg-line', className)}>
+        <img
+          src={posterUrl}
+          alt=""
+          width={500}
+          height={750}
+          loading={eager ? 'eager' : 'lazy'}
+          className="size-full object-cover"
+        />
+        {children && (
+          // On a picture of any colour the letters need a ground of their own.
+          <p className="absolute top-0 left-0 rounded-br-field bg-(--flap) px-[4cqw] py-[2.5cqw] text-[4.6cqw] leading-tight text-(--flap-ink)">
+            {children}
+          </p>
+        )}
+      </div>
     );
   }
 

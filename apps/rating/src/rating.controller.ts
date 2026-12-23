@@ -16,7 +16,7 @@ import {
   type Review,
 } from '@seans/contracts/rating';
 import { z } from 'zod';
-import { FilmsClient } from './films.client.js';
+import { FilmsService } from './films.service.js';
 import { toRating } from './ratings.service.js';
 import { ReviewsRepository } from './reviews.repository.js';
 import { VotesRepository } from './votes.repository.js';
@@ -38,7 +38,7 @@ export class RatingController implements GrpcHandlers<typeof RatingServiceServic
   constructor(
     private readonly votes: VotesRepository,
     private readonly reviews: ReviewsRepository,
-    private readonly films: FilmsClient,
+    private readonly films: FilmsService,
   ) {}
 
   async putVote(request: PutVoteRequest, metadata: Metadata) {

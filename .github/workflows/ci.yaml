@@ -53,6 +53,8 @@ jobs:
       - name: Generated code is up to date
         run: |
           pnpm gen && pnpm build && pnpm api
+          # Without this, a new file that somebody forgot to commit would not count.
+          git add --intent-to-add .
           git diff --exit-code
 
   integration:

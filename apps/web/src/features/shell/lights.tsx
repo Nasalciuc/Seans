@@ -11,6 +11,9 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 const isDark = () => document.documentElement.dataset.theme === 'sala';
+/** A little longer than the change of colours in `globals.css`. */
+const DIMMING_MS = 1000;
+let dimming: ReturnType<typeof setTimeout> | undefined;
 
 /** Turns the lights of the room off and on. `public/theme.js` remembers the choice. */
 export function Lights() {
@@ -20,7 +23,8 @@ export function Lights() {
   const toggle = () => {
     const root = document.documentElement;
     root.dataset.dimming = '';
-    setTimeout(() => delete root.dataset.dimming, 1000);
+    clearTimeout(dimming);
+    dimming = setTimeout(() => delete root.dataset.dimming, DIMMING_MS);
     if (dark) delete root.dataset.theme;
     else root.dataset.theme = 'sala';
     try {

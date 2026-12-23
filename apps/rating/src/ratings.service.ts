@@ -42,10 +42,10 @@ export class RatingsService implements OnModuleInit, OnApplicationShutdown {
         this.bus.publish('rating.film.updated', toRating(stats), { occurredAt: stats.changedAt }),
       ),
     );
-    const failed = changed.filter((_, i) => results[i]?.status === 'rejected');
-    if (failed.length === 0) return;
-    this.logger.warn({ films: failed.length }, 'ratings not announced, will try again');
-    await this.votes.announceAgain(failed.map((stats) => stats.filmId));
+    const announced = changed.filter((_, i) => results[i]?.status === 'fulfilled');
+    await this.votes.markAnnounced(announced);
+    const failed = changed.length - announced.length;
+    if (failed > 0) this.logger.warn({ films: failed }, 'ratings not announced, will try again');
   }
 }
 

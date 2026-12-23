@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { createGrpcClient, type GrpcClient, type Identity } from '@seans/common/grpc';
 import { createService } from '@seans/common/service';
@@ -19,7 +20,7 @@ describe('users', () => {
   let users: GrpcClient<typeof UsersServiceService>;
 
   beforeAll(async () => {
-    database = await createTestDatabase(new URL('../../drizzle', import.meta.url).pathname);
+    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
     const port = await freePort();
     const config = readConfig({ GRPC_PORT: String(port), DATABASE_URL: database.url });
     app = await createService(serviceOptions(config, testLogger));
@@ -48,15 +49,31 @@ describe('users', () => {
     expect(profile).toMatchObject({ displayName: 'Ștefan Țurcanu', locale: 'ru' });
   });
 
-  it.each(['A', ' ', 'x'.repeat(41), 'Ana\u202Enimda', 'Ana\u200b', '<b>Ana</b>', '-Ana'])(
-    'refuses the name %j',
-    async (displayName) => {
-      await expect(users.updateMe({ displayName }, { identity: person() })).rejects.toMatchObject({
-        code: 'INVALID_ARGUMENT',
-        details: { field: 'displayName' },
-      });
-    },
-  );
+  it('accepts letters with marks of their own, in any alphabet', async () => {
+    const { profile } = await users.updateMe(
+      { displayName: 'Т\u0301а\u0300ня O’Neil' },
+      { identity: person() },
+    );
+    expect(profile?.displayName).toBe('Т\u0301а\u0300ня O’Neil');
+  });
+
+  it.each([
+    'A',
+    ' ',
+    'x'.repeat(41),
+    'Ana\u202Enimda',
+    'Ana\u200b',
+    'Ana\u034f',
+    'Ana\u3164',
+    '\u115fAna',
+    '<b>Ana</b>',
+    '-Ana',
+  ])('refuses the name %j', async (displayName) => {
+    await expect(users.updateMe({ displayName }, { identity: person() })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      details: { field: 'displayName' },
+    });
+  });
 
   it('returns names for a page of reviews and skips strangers', async () => {
     const [ana, ion] = [person(), person()];

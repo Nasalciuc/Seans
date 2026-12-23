@@ -13,7 +13,8 @@ import type { FastifyRequest } from 'fastify';
  * Counts per account where there is one, per address otherwise. Thousands of people can share
  * one address behind a mobile operator, so limits on addresses stay wide.
  *
- * On a route with `@Authenticated()`, write this decorator below it: guards run in order.
+ * On a route with `@Authenticated()`, write this decorator above it: they run from the bottom up,
+ * and the account must be known first.
  */
 export const Limited = (name: string, max: number, windowSeconds: number) =>
   UseGuards(limitGuard({ name, max, windowSeconds }));

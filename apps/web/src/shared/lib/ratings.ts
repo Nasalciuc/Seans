@@ -3,6 +3,9 @@ import { sleep } from './backoff';
 
 export const ratingsKey = (filmId: string) => ['ratings', filmId];
 
+/** How long a CDN can go on giving the answer from before a change: see `PublicCache`. */
+export const SHARED_COPY_MS = 11_000;
+
 /** Votes are added up once a second, and the answer is then kept for a few more. */
 const LOOK_AGAIN_MS = [1500, 2000, 3000, 5000];
 

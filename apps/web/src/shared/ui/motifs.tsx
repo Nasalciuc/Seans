@@ -218,7 +218,7 @@ export function Motif({ name }: { name: string }) {
       aria-hidden="true"
       className="absolute inset-0 size-full"
     >
-      {drawings[name] ?? drawings.sun}
+      {Object.hasOwn(drawings, name) ? drawings[name] : drawings.sun}
     </svg>
   );
 }

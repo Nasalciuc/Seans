@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { Logger } from './logger.js';
 import { registry } from './metrics.js';
@@ -9,12 +10,14 @@ import { registry } from './metrics.js';
  * - `/ready`: it can take work. Shared dependencies are left out on purpose: if Postgres is
  *   down, taking every instance out of rotation at once would only turn "some things fail"
  *   into "nothing answers".
+ *
+ * Fails if the port is taken: a service nobody can check must not start.
  */
-export function startOpsServer(options: {
+export async function startOpsServer(options: {
   port: number;
   isReady: () => boolean;
   logger: Logger;
-}): Server {
+}): Promise<Server> {
   const server = createServer(async (req, res) => {
     const reply = (status: number, body: string, type = 'text/plain') =>
       res.writeHead(status, { 'content-type': type }).end(body);
@@ -28,7 +31,8 @@ export function startOpsServer(options: {
     }
     return reply(404, 'not found');
   });
-  server.on('error', (err) => options.logger.fatal({ err }, 'ops server failed'));
   server.listen(options.port);
+  await once(server, 'listening');
+  server.on('error', (err) => options.logger.error({ err }, 'ops server failed'));
   return server;
 }

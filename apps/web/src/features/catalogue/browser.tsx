@@ -15,7 +15,7 @@ const SORTS = { nota: 'rating', an: 'year', recent: 'recent' } as const;
 const KINDS = { filme: 'film', seriale: 'series' } as const;
 
 const known = <T extends object>(options: T, value: string | null): keyof T | undefined =>
-  value !== null && value in options ? (value as keyof T) : undefined;
+  value !== null && Object.hasOwn(options, value) ? (value as keyof T) : undefined;
 
 /**
  * The filters live in the address, so a filtered list can be sent to a friend. The page comes
@@ -106,7 +106,7 @@ export function Browser({ genre, first }: { genre?: string; first: FilmPage }) {
       </div>
 
       {films.isError && (
-        <Empty title={errorText(films.error, t, locale)}>
+        <Empty alert title={errorText(films.error, t, locale)}>
           <button type="button" onClick={() => films.refetch()} className={button('plain')}>
             {t.errors.retry}
           </button>

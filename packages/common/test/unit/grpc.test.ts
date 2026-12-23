@@ -1,10 +1,17 @@
 import dns from 'node:dns';
 import * as grpc from '@grpc/grpc-js';
+import { Film, FilmKind } from '@seans/contracts/catalog';
 import { UsersServiceService } from '@seans/contracts/users';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runInContext } from '../../src/context.js';
 import { DomainError } from '../../src/errors.js';
-import { createGrpcClient, requireAdmin, requireIdentity, toGrpcStatus } from '../../src/grpc.js';
+import {
+  createGrpcClient,
+  fromGrpcError,
+  requireAdmin,
+  requireIdentity,
+  toGrpcStatus,
+} from '../../src/grpc.js';
 
 const identity = { accountId: 'a-1', sessionId: 's-1', role: 'user' as const };
 
@@ -57,6 +64,29 @@ describe('gRPC client', () => {
       reason: 'too_many_codes',
       details: { retryAfterSeconds: 42 },
     });
+  });
+
+  it('tells what the service said from what the connection did', async () => {
+    failures = [new DomainError('UNAVAILABLE', 'tmdb_unavailable')];
+    await expect(client.getMe({})).rejects.toMatchObject({ reason: 'tmdb_unavailable' });
+
+    const nobody = createGrpcClient(UsersServiceService, '127.0.0.1:1');
+    await expect(nobody.getMe({})).rejects.toMatchObject({
+      code: 'UNAVAILABLE',
+      reason: 'service_unavailable',
+    });
+    nobody.close();
+  });
+
+  it('is not brought down by details it cannot read', () => {
+    const metadata = new grpc.Metadata();
+    metadata.set('error-details-bin', Buffer.from('{"cut'));
+    const error = Object.assign(new Error(), {
+      code: grpc.status.NOT_FOUND,
+      details: 'no_such_film',
+      metadata,
+    });
+    expect(fromGrpcError(error)).toMatchObject({ reason: 'no_such_film', details: {} });
   });
 
   it('gives up at the deadline', async () => {
@@ -133,7 +163,14 @@ describe('replicas', () => {
     served.clear();
     for (let i = 0; i < 100; i++) await client.getMe({});
     client.close();
-    expect(Math.min(...served.values())).toBeGreaterThan(25);
+    for (const host of HOSTS) expect(served.get(host), host).toBeGreaterThan(25);
+  });
+});
+
+describe('contracts', () => {
+  it('a kind of film added later does not make the answer unreadable', () => {
+    // Field 6, the kind, has the value 99.
+    expect(Film.decode(Buffer.from([0x30, 99])).kind).toBe(FilmKind.UNRECOGNIZED);
   });
 });
 

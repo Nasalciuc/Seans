@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { fill, plural } from '../lib/text';
+import { fill, formatDuration, plural } from '../lib/text';
 import { useNow } from '../lib/use-now';
 import { useI18n } from './i18n';
 
@@ -19,16 +19,18 @@ export function Countdown({ to }: { to: string }) {
 
   const over = left !== null && left <= 0;
 
-  // The page has something new to show now. Not everyone asks for it in the same second.
+  // The page has something new to show now. Not everyone asks for it in the same second, and
+  // whoever gets a copy from before the release asks again: the new page has no countdown.
   useEffect(() => {
     if (!over) return;
-    const timer = setTimeout(() => router.refresh(), 2000 + Math.random() * 30_000);
+    let timer = setTimeout(ask, 2000 + Math.random() * 30_000);
+    function ask() {
+      router.refresh();
+      timer = setTimeout(ask, 20_000 + Math.random() * 20_000);
+    }
     return () => clearTimeout(timer);
   }, [over, router]);
 
-  if (over) {
-    return <p className="font-semibold text-live">{t.countdown.now}</p>;
-  }
   if (left !== null && left >= 2 * DAY) {
     return (
       <p className="font-semibold">{plural(locale, Math.floor(left / DAY), t.countdown.inDays)}</p>
@@ -44,31 +46,42 @@ export function Countdown({ to }: { to: string }) {
   const lastMinute = left !== null && left <= 60;
 
   return (
-    <div className="grid gap-2" role="timer">
-      <span className="text-sm font-semibold text-muted">{t.countdown.startsIn}</span>
-      <span aria-hidden="true" className="flex items-start gap-2.5 text-[2.125rem]">
-        {parts.map(({ name, value }) => (
-          <span key={name} className="grid justify-items-center gap-1.5">
-            <span className="flex gap-1">
-              {(value === null ? '  ' : String(value).padStart(2, '0'))
-                .split('')
-                .map((digit, i) => (
-                  <span key={i} className="flap">
-                    <span key={digit} className={value === null ? '' : 'flap-turn'}>
-                      <span className={lastMinute ? 'text-[#FFB52E]' : ''}>{digit}</span>
-                    </span>
-                  </span>
-                ))}
-            </span>
-            <span className="text-xs text-muted">{name}</span>
+    <div className="grid gap-2">
+      {!over && (
+        <div className="grid gap-2" role="timer">
+          <span className="text-sm font-semibold text-muted">{t.countdown.startsIn}</span>
+          {/* For those who listen: to be found when they look for it, never read out by itself. */}
+          <span className="sr-only">{minutes !== null && formatDuration(locale, minutes)}</span>
+          <span
+            aria-hidden="true"
+            className="flex items-start gap-2.5 text-[1.75rem] sm:text-[2.125rem]"
+          >
+            {parts.map(({ name, value }) => (
+              <span key={name} className="grid justify-items-center gap-1.5">
+                <span className="flex gap-1">
+                  {(value === null ? '  ' : String(value).padStart(2, '0'))
+                    .split('')
+                    .map((digit, i) => (
+                      <span key={i} className="flap">
+                        <span key={digit} className={value === null ? '' : 'flap-turn'}>
+                          <span className={lastMinute ? 'text-[#FFB52E]' : ''}>{digit}</span>
+                        </span>
+                      </span>
+                    ))}
+                </span>
+                <span className="text-xs text-muted">{name}</span>
+              </span>
+            ))}
           </span>
-        ))}
-      </span>
-      <span className="sr-only" aria-live="polite">
-        {minutes !== null && ANNOUNCED_MINUTES.includes(minutes)
+        </div>
+      )}
+      {/* The same element before and after, or the change would not be read aloud. */}
+      <p aria-live="polite" className={over ? 'font-semibold text-live' : 'sr-only'}>
+        {over && t.countdown.now}
+        {!over && minutes !== null && ANNOUNCED_MINUTES.includes(minutes)
           ? fill(plural(locale, minutes, t.countdown.minutesLeft), { n: minutes })
           : ''}
-      </span>
+      </p>
     </div>
   );
 }

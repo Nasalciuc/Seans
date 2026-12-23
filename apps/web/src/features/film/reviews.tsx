@@ -8,21 +8,26 @@ import { personalApi, publicApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import type { Review, ReviewPage } from '@/shared/api/types';
 import { loginLink } from '@/shared/lib/login-link';
+import { SHARED_COPY_MS } from '@/shared/lib/ratings';
 import { plural } from '@/shared/lib/text';
 import { formatDate } from '@/shared/lib/time';
 import { myFilmKey, useMyFilm } from '@/shared/lib/use-my-film';
-import { useSession } from '@/shared/lib/use-session';
+import { useAccount } from '@/shared/lib/use-session';
 import { button, field } from '@/shared/ui/button';
 import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
+import { Problem } from '@/shared/ui/problem';
 
 const SHORTEST = 20;
 const LONGEST = 4000;
+const reviewsKey = (filmId: string) => ['reviews', filmId];
 
-export function Reviews({ filmId, first }: { filmId: string; first: ReviewPage }) {
+/** `first` is null if the page was made without them, because the service did not answer. */
+export function Reviews({ filmId, first }: { filmId: string; first: ReviewPage | null }) {
   const { t } = useI18n();
+  const account = useAccount();
   const reviews = useInfiniteQuery({
-    queryKey: ['reviews', filmId],
+    queryKey: reviewsKey(filmId),
     queryFn: ({ pageParam }) =>
       unwrap(
         publicApi.GET('/api/v1/films/{id}/reviews', {
@@ -31,20 +36,21 @@ export function Reviews({ filmId, first }: { filmId: string; first: ReviewPage }
       ),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
-    initialData: { pages: [first], pageParams: [''] },
+    ...(first && { initialData: { pages: [first], pageParams: [''] } }),
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const list = reviews.data.pages.flatMap((page) => page.reviews);
+  const list = reviews.data?.pages.flatMap((page) => page.reviews);
 
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_20rem] lg:gap-16">
       <div className="order-2 lg:order-1">
-        {list.length === 0 && <p className="text-muted">{t.reviews.empty}</p>}
-        <ul className="grid gap-8">
-          {list.map((review) => (
+        {list?.length === 0 && <p className="text-muted">{t.reviews.empty}</p>}
+        <ul aria-busy={reviews.isPending} className="grid gap-8">
+          {list?.map((review) => (
             <ReviewItem key={review.id} review={review} />
           ))}
         </ul>
+        {reviews.isError && <TryAgain error={reviews.error} again={reviews.refetch} />}
         {reviews.hasNextPage && (
           <button
             type="button"
@@ -57,7 +63,8 @@ export function Reviews({ filmId, first }: { filmId: string; first: ReviewPage }
         )}
       </div>
       <div className="order-1 lg:order-2">
-        <MyReview filmId={filmId} />
+        {/* What one person began to write is not for the next one. */}
+        <MyReview key={account} filmId={filmId} />
       </div>
     </div>
   );
@@ -87,17 +94,29 @@ function ReviewItem({ review }: { review: Review }) {
   );
 }
 
+function TryAgain({ error, again }: { error: Error; again: () => unknown }) {
+  const { t } = useI18n();
+  return (
+    <div className="grid justify-items-start gap-3">
+      <Problem error={error} />
+      <button type="button" onClick={() => again()} className={button('plain')}>
+        {t.errors.retry}
+      </button>
+    </div>
+  );
+}
+
 function MyReview({ filmId }: { filmId: string }) {
   const { locale, t } = useI18n();
   const path = usePathname();
   const queries = useQueryClient();
-  const session = useSession();
+  const account = useAccount();
   const formId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [published, setPublished] = useState(false);
   const params = { params: { path: { id: filmId } } };
 
-  const { data } = useMyFilm(filmId);
+  const { data, error, refetch } = useMyFilm(filmId);
   const mine = data?.review?.body;
 
   const save = useMutation({
@@ -108,20 +127,24 @@ function MyReview({ filmId }: { filmId: string }) {
     onSuccess: async (_, body) => {
       setDraft(null);
       setPublished(body !== null);
-      await queries.invalidateQueries({ queryKey: myFilmKey(filmId) });
-      await queries.invalidateQueries({ queryKey: ['reviews', filmId] });
+      await queries.invalidateQueries({ queryKey: myFilmKey(account, filmId) });
+      const refresh = () => queries.invalidateQueries({ queryKey: reviewsKey(filmId) });
+      await refresh();
+      // That may have been the copy of a CDN, from before the change.
+      setTimeout(refresh, SHARED_COPY_MS);
     },
   });
 
-  if (session === 'visitor') {
+  if (account === null) {
     return (
       <Link href={loginLink(locale, path)} prefetch={false} className={button('plain')}>
         {t.reviews.loginFirst}
       </Link>
     );
   }
+  if (error && !data) return <TryAgain error={error} again={refetch} />;
   // Before we know, the place is kept and nothing is promised.
-  if (session === 'unknown' || !data) return <div className="h-12" />;
+  if (!data) return <div className="h-12" />;
 
   if (draft === null) {
     return (
@@ -150,40 +173,39 @@ function MyReview({ filmId }: { filmId: string }) {
     if (missing <= 0) save.mutate(draft);
   };
   return (
-    <form onSubmit={submit} className="grid gap-3">
-      <label htmlFor={formId} className="font-semibold">
-        {t.reviews.yours}
-      </label>
-      <textarea
-        id={formId}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        placeholder={t.reviews.placeholder}
-        maxLength={LONGEST}
-        rows={7}
-        className={`${field} py-3`}
-      />
-      <p className="min-h-6 text-sm text-muted" aria-live="polite">
-        {draft && missing > 0 && plural(locale, missing, t.reviews.tooShort)}
-        {save.error && errorText(save.error, t, locale)}
-      </p>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <button
-          type="submit"
-          disabled={missing > 0 || save.isPending}
-          className={button('primary')}
-        >
-          {mine ? t.reviews.update : t.reviews.publish}
-        </button>
-        <button type="button" onClick={() => setDraft(null)} className={button('quiet')}>
-          {t.reviews.cancel}
-        </button>
-        {mine && (
-          <button type="button" onClick={() => save.mutate(null)} className={button('quiet')}>
-            {t.reviews.remove}
+    <form onSubmit={submit}>
+      {/* While one change is on its way there is no second one: they could arrive in any order. */}
+      <fieldset disabled={save.isPending} className="grid gap-3">
+        <label htmlFor={formId} className="font-semibold">
+          {t.reviews.yours}
+        </label>
+        <textarea
+          id={formId}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder={t.reviews.placeholder}
+          maxLength={LONGEST}
+          rows={7}
+          className={`${field} py-3`}
+        />
+        <p className="min-h-6 text-sm text-muted" aria-live="polite">
+          {draft && missing > 0 && plural(locale, missing, t.reviews.tooShort)}
+          {save.error && errorText(save.error, t, locale)}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <button type="submit" disabled={missing > 0} className={button('primary')}>
+            {mine ? t.reviews.update : t.reviews.publish}
           </button>
-        )}
-      </div>
+          <button type="button" onClick={() => setDraft(null)} className={button('quiet')}>
+            {t.reviews.cancel}
+          </button>
+          {mine && (
+            <button type="button" onClick={() => save.mutate(null)} className={button('quiet')}>
+              {t.reviews.remove}
+            </button>
+          )}
+        </div>
+      </fieldset>
     </form>
   );
 }

@@ -101,19 +101,27 @@ const DETAILS_KEY = 'error-details-bin';
 
 export function toGrpcStatus(error: DomainError): grpc.StatusObject {
   const metadata = new grpc.Metadata();
-  if (Object.keys(error.details).length > 0) {
-    metadata.set(DETAILS_KEY, Buffer.from(JSON.stringify(error.details)));
-  }
+  metadata.set(DETAILS_KEY, Buffer.from(JSON.stringify(error.details)));
   return { code: STATUS[error.code], details: error.reason, metadata };
 }
 
 export function fromGrpcError(error: grpc.ServiceError): DomainError {
   const code = CODES.get(error.code) ?? 'INTERNAL';
+  const [details] = error.metadata?.get(DETAILS_KEY) ?? [];
+  if (details) return new DomainError(code, error.details, parseDetails(details));
+  // Without them it was not the service that answered, and the text is about the connection.
   if (code === 'UNAVAILABLE') return new DomainError(code, 'service_unavailable');
   if (code === 'DEADLINE_EXCEEDED') return new DomainError(code, 'service_timeout');
-  const raw = error.metadata?.get(DETAILS_KEY)[0];
-  const details = raw ? (JSON.parse(raw.toString()) as ErrorDetails) : {};
-  return new DomainError(code, error.details || 'internal', details);
+  return new DomainError(code, 'internal');
+}
+
+/** Called deep inside the gRPC library: an exception here would end the process. */
+function parseDetails(raw: grpc.MetadataValue): ErrorDetails {
+  try {
+    return JSON.parse(raw.toString()) as ErrorDetails;
+  } catch {
+    return {};
+  }
 }
 
 /* --------------------------------------------------------------- client -- */
@@ -195,6 +203,10 @@ export function grpcServerOptions(options: {
         ]),
       ),
       url: `0.0.0.0:${options.port}`,
+      // A stopping instance finishes the calls it has. Only an import lasts longer, and it can
+      // be repeated.
+      gracefulShutdown: true,
+      gracePeriod: 5000,
       channelOptions: {
         // Clients reconnect every few minutes, look the name up again and find new replicas.
         'grpc.max_connection_age_ms': 5 * 60_000,

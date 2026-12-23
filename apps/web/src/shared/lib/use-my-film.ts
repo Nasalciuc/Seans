@@ -3,18 +3,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { personalApi } from '../api/browser';
 import { unwrap } from '../api/error';
-import type { MyFilmState } from '../api/types';
-import { useSession } from './use-session';
+import { useAccount } from './use-session';
 
-export const myFilmKey = (filmId: string) => ['my-film', filmId];
-export const NOTHING_YET: MyFilmState = { vote: null, inWatchlist: false, review: null };
+type Account = string | null | undefined;
+
+/** Everything personal is kept under the account it belongs to, so nobody sees the last person's. */
+export const mine = (account: Account, ...what: string[]) => ['mine', account, ...what];
+export const myFilmKey = (account: Account, filmId: string) => mine(account, 'film', filmId);
 
 /** The personal part of a film page: my vote, my review, my list. One request for all three. */
 export function useMyFilm(filmId: string) {
-  const member = useSession() === 'member';
+  const account = useAccount();
   return useQuery({
-    queryKey: myFilmKey(filmId),
-    enabled: member,
+    queryKey: myFilmKey(account, filmId),
+    enabled: Boolean(account),
     queryFn: () =>
       unwrap(personalApi.GET('/api/v1/me/films/{id}', { params: { path: { id: filmId } } })),
   });

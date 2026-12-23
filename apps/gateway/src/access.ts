@@ -28,8 +28,8 @@ class TokenGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const request = requestOf(context);
-    const [scheme, token] = request.headers.authorization?.split(' ') ?? [];
-    const claims = scheme === 'Bearer' && token ? this.tokens.verify(token) : null;
+    const [, token] = /^Bearer +(\S+)$/i.exec(request.headers.authorization ?? '') ?? [];
+    const claims = token ? this.tokens.verify(token) : null;
     if (!claims) throw unauthenticated();
     const { accountId, role, sessionId } = claims;
     request.identity = { accountId, role, sessionId };

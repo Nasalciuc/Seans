@@ -24,7 +24,11 @@ const slug = z
   .string()
   .max(80)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
-const kind = z.enum(FilmKind).transform((value) => (value === FilmKind.SERIES ? 'series' : 'film'));
+// A value that a newer client knows and we do not is refused, not guessed.
+const kind = z
+  .enum(FilmKind)
+  .exclude(['UNRECOGNIZED'])
+  .transform((value) => (value === FilmKind.SERIES ? 'series' : 'film'));
 const colour = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 const listSchema = z.object({
@@ -32,10 +36,13 @@ const listSchema = z.object({
   genre: slug.optional(),
   kind: kind.optional(),
   upcomingOnly: z.boolean(),
-  sort: z.enum(FilmSort).transform((value) => {
-    if (value === FilmSort.YEAR) return 'year';
-    return value === FilmSort.RECENT ? 'recent' : 'rating';
-  }),
+  sort: z
+    .enum(FilmSort)
+    .exclude(['UNRECOGNIZED'])
+    .transform((value) => {
+      if (value === FilmSort.YEAR) return 'year';
+      return value === FilmSort.RECENT ? 'recent' : 'rating';
+    }),
   limit: z.int().min(1).max(100),
   cursor: z.string().max(200),
 });
@@ -66,7 +73,10 @@ const upsertSchema = z.object({
       }),
     )
     .min(1)
-    .max(2),
+    .refine(
+      (list) => new Set(list.map(({ locale }) => locale)).size === list.length,
+      'one translation for each language',
+    ),
   credits: z
     .array(
       z.object({
@@ -85,7 +95,8 @@ const upsertSchema = z.object({
       }),
     )
     .max(5),
-  posterUrl: z.url({ protocol: /^https$/ }).optional(),
+  // The only place the content policy of the site lets pictures come from.
+  posterUrl: z.url({ protocol: /^https$/, hostname: /^image\.tmdb\.org$/ }).optional(),
   art: z
     .object({ background: colour, ink: colour, accent: colour, motif: z.string().max(20) })
     .optional(),

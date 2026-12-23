@@ -132,8 +132,8 @@ export class FilmsController {
 
   @Put('films/:id/vote')
   @HttpCode(200)
-  @Authenticated()
   @Limited('vote', 60, 60)
+  @Authenticated()
   @ApiOkResponse({ standardSchema: voteSavedSchema })
   async vote(
     @CurrentUser() identity: Identity,
@@ -149,8 +149,8 @@ export class FilmsController {
 
   @Delete('films/:id/vote')
   @HttpCode(204)
-  @Authenticated()
   @Limited('vote', 60, 60)
+  @Authenticated()
   @ApiNoContentResponse()
   async deleteVote(
     @CurrentUser() identity: Identity,
@@ -161,8 +161,8 @@ export class FilmsController {
 
   @Put('films/:id/review')
   @HttpCode(204)
-  @Authenticated()
   @Limited('review', 10, 60)
+  @Authenticated()
   @ApiNoContentResponse()
   async review(
     @CurrentUser() identity: Identity,

@@ -1,43 +1,42 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.gen';
-import { dropToken, getToken } from './session';
+import { dropToken, getAccount, getToken } from './session';
 
 /** The same for everyone. Never sent with a token, or the CDN could not keep the answers. */
 export const publicApi = createClient<paths>({ baseUrl: '' });
 
-/** On behalf of the person logged in. */
+/** On behalf of the person logged in. Without one, nothing is sent and the answer is 401. */
 export const personalApi = createClient<paths>({ baseUrl: '' });
 
-const withToken: Middleware = {
+/** What it takes to send a request again. A body can be read only once, so the text is kept. */
+interface Sent {
+  account: string | null;
+  token: string;
+  body: string;
+}
+const sent = new WeakMap<Request, Sent>();
+
+const onBehalfOfThePerson: Middleware = {
   async onRequest({ request }) {
     const token = await getToken();
-    if (token) request.headers.set('authorization', `Bearer ${token}`);
+    if (!token) return Response.json({ error: { code: 'login_required' } }, { status: 401 });
+    sent.set(request, { account: getAccount(), token, body: await request.clone().text() });
+    request.headers.set('authorization', `Bearer ${token}`);
     return request;
   },
   async onResponse({ request, response }) {
-    if (response.status !== 401 || request.headers.has('x-retried')) return response;
+    const before = sent.get(request);
+    if (response.status !== 401 || !before) return response;
     // The key was changed, or the clock here is wrong. A new token settles it, once.
-    dropToken();
+    dropToken(before.token);
     const token = await getToken();
-    if (!token) return response;
-    const retry = new Request(request.url, {
-      method: request.method,
-      headers: request.headers,
-      ...(bodies.has(request) && { body: bodies.get(request) ?? null }),
-    });
+    // It was somebody else's request if another account is here by now.
+    if (!token || getAccount() !== before.account) return response;
+    const { url, method, headers } = request;
+    const retry = new Request(url, { method, headers, body: before.body || null });
     retry.headers.set('authorization', `Bearer ${token}`);
-    retry.headers.set('x-retried', '1');
     return fetch(retry);
   },
 };
 
-/** A request's body can be read once, so the text is kept in case it has to be sent again. */
-const bodies = new WeakMap<Request, string>();
-const keepBody: Middleware = {
-  async onRequest({ request }) {
-    if (request.body) bodies.set(request, await request.clone().text());
-    return undefined;
-  },
-};
-
-personalApi.use(keepBody, withToken);
+personalApi.use(onBehalfOfThePerson);

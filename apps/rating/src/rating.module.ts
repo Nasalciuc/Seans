@@ -5,7 +5,7 @@ import type { Logger } from '@seans/common/logger';
 import type { ServiceOptions } from '@seans/common/service';
 import { RatingServiceService } from '@seans/contracts/rating';
 import { CONFIG, type Config } from './config.js';
-import { FilmsClient } from './films.client.js';
+import { FilmsService } from './films.service.js';
 import { RatingController } from './rating.controller.js';
 import { RatingsService } from './ratings.service.js';
 import { ReviewsRepository } from './reviews.repository.js';
@@ -28,7 +28,7 @@ export class RatingModule {
       controllers: [RatingController],
       providers: [
         { provide: CONFIG, useValue: config },
-        FilmsClient,
+        FilmsService,
         RatingsService,
         ReviewsRepository,
         VotesRepository,

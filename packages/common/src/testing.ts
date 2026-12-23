@@ -1,9 +1,11 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import * as grpc from '@grpc/grpc-js';
+import { type Channel, connect } from 'amqplib';
 import { Client } from 'pg';
 import { runMigrations } from './db.js';
 import { DomainError } from './errors.js';
+import { RETRY_DELAYS_MS } from './events.js';
 import { type GrpcHandlers, type GrpcService, toGrpcStatus } from './grpc.js';
 import { createLogger } from './logger.js';
 
@@ -46,6 +48,23 @@ export async function createTestDatabase(migrationsFolder?: string) {
   if (migrationsFolder) await runMigrations(migrationsFolder, url.href);
   return { url: url.href, drop: () => admin(`DROP DATABASE ${name} WITH (FORCE)`) };
 }
+
+/** What a service never does: looks into queues and deletes them. */
+export async function withBroker<T>(work: (channel: Channel) => Promise<T>): Promise<T> {
+  const connection = await connect(testUrls.rabbitmq);
+  try {
+    return await work(await connection.createChannel());
+  } finally {
+    await connection.close();
+  }
+}
+
+/** Removes everything the bus of a service has created, except the exchange. */
+export const deleteQueues = (service: string) =>
+  withBroker(async (channel) => {
+    const retries = RETRY_DELAYS_MS.map((_, attempt) => `${service}.retry.${attempt + 1}`);
+    for (const queue of [service, `${service}.dlq`, ...retries]) await channel.deleteQueue(queue);
+  });
 
 /** A port nobody listens on, for services that must be told theirs. */
 export const freePort = () =>

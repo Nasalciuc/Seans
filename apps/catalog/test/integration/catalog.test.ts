@@ -1,4 +1,5 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus, type EventEnvelope } from '@seans/common/events';
 import { createGrpcClient, type GrpcClient } from '@seans/common/grpc';
@@ -6,6 +7,7 @@ import { createRedis } from '@seans/common/redis';
 import { createService } from '@seans/common/service';
 import {
   createTestDatabase,
+  deleteQueues,
   eventually,
   freePort,
   testLogger,
@@ -41,11 +43,18 @@ const filmInput = (over: Partial<UpsertFilmRequest> & { slug: string }): UpsertF
   ...over,
 });
 
+type Answer = (response: ServerResponse) => void;
+const json =
+  (body: unknown, status = 200): Answer =>
+  (response) =>
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+
 describe('catalog', () => {
   const redis = createRedis(testUrls.redis, 'test', testLogger);
-  const bus = new EventBus(testUrls.rabbitmq, uniqueName('other'), testLogger);
+  const otherService = uniqueName('other');
+  const bus = new EventBus(testUrls.rabbitmq, otherService, testLogger);
   const published: EventEnvelope<'catalog.film.published'>[] = [];
-  const tmdbAnswers = new Map<string, { status: number; body: unknown }>();
+  const tmdbAnswers = new Map<string, Answer>();
   let tmdb: Server;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let sql: Client;
@@ -53,15 +62,15 @@ describe('catalog', () => {
   let catalog: GrpcClient<typeof CatalogServiceService>;
 
   beforeAll(async () => {
-    database = await createTestDatabase(new URL('../../drizzle', import.meta.url).pathname);
+    await deleteQueues('catalog');
+    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
     sql = new Client({ connectionString: database.url });
     await sql.connect();
     const [port, tmdbPort] = [await freePort(), await freePort()];
     tmdb = createServer((request, response) => {
       const id = request.url?.match(/^\/3\/movie\/(\d+)/)?.[1] ?? '';
-      const answer = tmdbAnswers.get(id) ?? { status: 404, body: {} };
-      response.writeHead(answer.status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(answer.body));
+      const answer = tmdbAnswers.get(id) ?? json({}, 404);
+      answer(response);
     }).listen(tmdbPort);
     await bus.subscribe({
       'catalog.film.published': async (event) => {
@@ -84,6 +93,7 @@ describe('catalog', () => {
     catalog?.close();
     await app?.close();
     await bus.close();
+    for (const service of ['catalog', otherService]) await deleteQueues(service);
     tmdb.close();
     redis.disconnect();
     await sql.end();
@@ -156,6 +166,38 @@ describe('catalog', () => {
       expect(await count()).toBe(0);
       await add({ slug: 'primul-muzical', genres: ['muzical'] });
       expect(await count()).toBe(1);
+    });
+
+    it('shows a new film in the lists at once, even if they were just read', async () => {
+      const slugs = async () => (await list({ genre: 'istoric' })).films.map((film) => film.slug);
+      expect(await slugs()).toEqual([]);
+      await add({ slug: 'primul-istoric', genres: ['istoric'] });
+      expect(await slugs()).toEqual(['primul-istoric']);
+    });
+
+    it('refuses two texts in the same language, and what it does not know', async () => {
+      const text = { locale: 'ro', title: 'T', tagline: '', overview: '' };
+      const twice = filmInput({ slug: 'x', translations: [text, text] });
+      await expect(catalog.upsertFilm(twice, admin)).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        details: { field: 'translations' },
+      });
+      const unheardOf = filmInput({ slug: 'x', kind: FilmKind.UNRECOGNIZED });
+      await expect(catalog.upsertFilm(unheardOf, admin)).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        details: { field: 'kind' },
+      });
+    });
+
+    it('refuses a poster that the site would not be allowed to show', async () => {
+      const film = (posterUrl: string) => filmInput({ slug: 'x', posterUrl });
+      for (const url of ['https://posters.example.org/x.jpg', 'http://image.tmdb.org/x.jpg']) {
+        await expect(catalog.upsertFilm(film(url), admin)).rejects.toMatchObject({
+          code: 'INVALID_ARGUMENT',
+          details: { field: 'posterUrl' },
+        });
+      }
+      await catalog.upsertFilm(film('https://image.tmdb.org/t/p/w500/x.jpg'), admin);
     });
 
     it('refuses a genre that does not exist', async () => {
@@ -298,8 +340,8 @@ describe('catalog', () => {
     };
 
     it('brings a film with its translations, and one failure does not stop the rest', async () => {
-      tmdbAnswers.set('77', { status: 200, body: movie });
-      tmdbAnswers.set('78', { status: 200, body: { ...movie, id: 78, runtime: 0 } });
+      tmdbAnswers.set('77', json(movie));
+      tmdbAnswers.set('78', json({ ...movie, id: 78, runtime: 0 }));
       const { results } = await catalog.importFromTmdb({ tmdbIds: [78, 404, 77] }, admin);
       expect(results.map((r) => r.error)).toEqual([
         'tmdb_film_incomplete',
@@ -321,6 +363,46 @@ describe('catalog', () => {
       expect(film?.film).toMatchObject({ title: 'Lumina nordului', year: 2019, durationMin: 101 });
       const ru = await catalog.getFilm({ locale: 'ru', slug: 'northern-light-77' });
       expect(ru.film?.film?.title).toBe('Northern Light');
+    });
+
+    it('keeps the address of a film that changes its title there', async () => {
+      tmdbAnswers.set('90', json({ ...movie, id: 90, title: 'Working Title' }));
+      const first = await catalog.importFromTmdb({ tmdbIds: [90] }, admin);
+      tmdbAnswers.set('90', json({ ...movie, id: 90, title: 'Final Title' }));
+      const second = await catalog.importFromTmdb({ tmdbIds: [90] }, admin);
+      expect(second).toEqual(first);
+      await catalog.publishFilm({ filmId: first.results[0]?.filmId ?? '' }, admin);
+      const { film } = await catalog.getFilm({ locale: 'ru', slug: 'working-title-90' });
+      expect(film?.film?.title).toBe('Final Title');
+    });
+
+    it('tells a bad answer from no answer', async () => {
+      tmdbAnswers.set('91', (response) => response.end('<html>Maintenance</html>'));
+      tmdbAnswers.set('92', (response) => {
+        response.writeHead(200, { 'content-length': 1000 }).write('{"id": 92,');
+        setTimeout(() => response.destroy(), 50);
+      });
+      const { results } = await catalog.importFromTmdb({ tmdbIds: [91, 92] }, admin);
+      expect(results.map((r) => r.error)).toEqual(['tmdb_film_incomplete', 'tmdb_unavailable']);
+    });
+
+    it('brings twenty films from a slow TMDB before the gateway stops waiting', async () => {
+      const ids = Array.from({ length: 20 }, (_, i) => 1000 + i);
+      for (const id of ids) {
+        const answer = json({ ...movie, id });
+        tmdbAnswers.set(String(id), (response) => setTimeout(() => answer(response), 300));
+      }
+      const started = Date.now();
+      const { results } = await catalog.importFromTmdb(
+        { tmdbIds: ids },
+        {
+          ...admin,
+          deadlineMs: 15_000,
+        },
+      );
+      expect(results.map((r) => [r.tmdbId, r.error])).toEqual(ids.map((id) => [id, undefined]));
+      // One after another they would take 6 seconds, and with 5 seconds each, 100.
+      expect(Date.now() - started).toBeLessThan(3000);
     });
 
     it.each([

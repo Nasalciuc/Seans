@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { locales } from '@/i18n';
-import { getFilms, getGenres } from '@/shared/api/server';
+import { getEveryFilm, getGenres } from '@/shared/api/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,12 +11,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { genres } = await getGenres('ro');
   paths.push(...genres.map((genre) => `/filme/${genre.slug}`));
 
-  let cursor: string | undefined;
-  do {
-    const page = await getFilms({ locale: 'ro', limit: 60, cursor });
-    paths.push(...page.films.map((film) => `/film/${film.slug}`));
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
+  const films = await getEveryFilm({ locale: 'ro' });
+  paths.push(...films.map((film) => `/film/${film.slug}`));
 
   return paths.map((path) => ({
     url: `${site}/ro${path}`,

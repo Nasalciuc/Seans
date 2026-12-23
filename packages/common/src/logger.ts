@@ -1,19 +1,9 @@
 import type { LoggerService } from '@nestjs/common';
-import { type Logger, pino, stdTimeFunctions } from 'pino';
+import { type DestinationStream, type LogFn, type Logger, pino, stdTimeFunctions } from 'pino';
 import { currentContext } from './context.js';
+import { redact } from './redact.js';
 
 export type { Logger } from 'pino';
-
-/** Never written to a log, wherever they appear in a logged object. */
-const SECRET_FIELDS = [
-  'authorization',
-  'cookie',
-  'code',
-  'email',
-  'accessToken',
-  'refreshToken',
-  'password',
-];
 
 export interface LoggerOptions {
   service: string;
@@ -21,21 +11,35 @@ export interface LoggerOptions {
   pretty?: boolean;
 }
 
-export function createLogger({ service, level, pretty = false }: LoggerOptions): Logger {
-  return pino({
+/** Whatever is logged goes through `redact` first. The output is standard, except in tests. */
+export function createLogger(
+  { service, level, pretty = false }: LoggerOptions,
+  output?: DestinationStream,
+): Logger {
+  const options = {
     level,
     base: { service },
     timestamp: stdTimeFunctions.isoTime,
-    formatters: { level: (label) => ({ level: label }) },
-    redact: {
-      paths: SECRET_FIELDS.flatMap((field) => [field, `*.${field}`, `*.*.${field}`]),
-      censor: '[redacted]',
+    formatters: {
+      level: (label: string) => ({ level: label }),
+      log: (entry: object) => redact(entry) as Record<string, unknown>,
+    },
+    // Errors are already described by then.
+    serializers: { err: (err: unknown) => err },
+    hooks: {
+      // An entry without words of its own would borrow those of the error, as they are.
+      logMethod(this: Logger, args: Parameters<LogFn>, write: LogFn) {
+        const [entry, ...words] = args as [unknown, ...unknown[]];
+        const isSilent = typeof entry === 'object' && words.length === 0;
+        write.apply(this, isSilent ? ([entry, ''] as unknown as Parameters<LogFn>) : args);
+      },
     },
     mixin: () => ({ ...currentContext() }),
     ...(pretty && {
       transport: { target: 'pino-pretty', options: { ignore: 'pid,hostname', singleLine: true } },
     }),
-  });
+  };
+  return output ? pino(options, output) : pino(options);
 }
 
 /** Lets NestJS write its own messages through the same logger. */
@@ -55,7 +59,9 @@ export class NestLogger implements LoggerService {
   warn(message: unknown, context?: string) {
     this.logger.warn({ context }, String(message));
   }
+  /** Its own failures at startup arrive as an error, with everything the message quotes. */
   error(message: unknown, stack?: string, context?: string) {
-    this.logger.error({ context, stack }, String(message));
+    if (message instanceof Error) this.logger.error({ context, err: message }, 'NestJS failed');
+    else this.logger.error({ context, stack }, String(message));
   }
 }

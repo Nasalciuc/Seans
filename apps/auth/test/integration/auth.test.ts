@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus } from '@seans/common/events';
 import { createGrpcClient, type GrpcClient, type Identity } from '@seans/common/grpc';
@@ -6,6 +7,7 @@ import { createService } from '@seans/common/service';
 import {
   createTestDatabase,
   createTestKeys,
+  deleteQueues,
   eventually,
   freePort,
   testLogger,
@@ -23,22 +25,26 @@ import { SessionGuard, SUSPEND_ROTATION_KEY } from '../../src/session-guard.js';
 
 const HOUR = 3600;
 const now = () => Math.floor(Date.now() / 1000);
+/** The same end of life the service gives, for a cookie that was issued at that moment. */
+const endOf = (issuedAt: number) => issuedAt + 30 * 24 * HOUR;
 
 describe('auth', () => {
   const keys = createTestKeys();
   const refreshSecret = 'r'.repeat(40);
   const accessTokens = new AccessTokenVerifier(keys.publicKey);
-  const refreshTokens = new RefreshTokens(refreshSecret, 30 * 24 * HOUR);
+  const refreshTokens = new RefreshTokens(refreshSecret);
   const redis = createRedis(testUrls.redis, 'test', testLogger);
-  const mailbox = new EventBus(testUrls.rabbitmq, uniqueName('mailbox'), testLogger);
+  const mailboxName = uniqueName('mailbox');
+  const mailbox = new EventBus(testUrls.rabbitmq, mailboxName, testLogger);
   const mail: OtpRequested[] = [];
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
+  let db: Client;
   let app: INestApplicationContext;
   let auth: GrpcClient<typeof AuthServiceService>;
   let refreshUrl: string;
 
-  beforeAll(async () => {
-    database = await createTestDatabase(new URL('../../drizzle', import.meta.url).pathname);
+  /** One instance of the service. A deploy starts another one while this one still works. */
+  const start = async (ADMIN_EMAILS: string) => {
     const [http, grpc] = [await freePort(), await freePort()];
     const config = readConfig({
       HTTP_PORT: String(http),
@@ -49,41 +55,58 @@ describe('auth', () => {
       ACCESS_PRIVATE_KEY: keys.privateKey,
       REFRESH_SECRETS: refreshSecret,
       OTP_PEPPER: 'p'.repeat(40),
-      ADMIN_EMAILS: 'boss@seans.test',
+      ADMIN_EMAILS,
       WEB_ORIGIN: 'https://seans.test',
       COOKIE_SECURE: 'false',
     });
+    const instance = await createService(serviceOptions(config, testLogger));
+    return { instance, grpc, refreshUrl: `http://127.0.0.1:${http}/auth/refresh` };
+  };
+
+  beforeAll(async () => {
+    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
+    db = new Client({ connectionString: database.url });
+    // The last test cuts every connection, this one as well.
+    db.on('error', () => {});
+    await db.connect();
     await mailbox.subscribe({
       'auth.otp.requested': async (event) => {
         mail.push(event.data);
       },
     });
-    app = await createService(serviceOptions(config, testLogger));
-    auth = createGrpcClient(AuthServiceService, `127.0.0.1:${grpc}`);
-    refreshUrl = `http://127.0.0.1:${http}/auth/refresh`;
+    const started = await start('boss@seans.test,chief@seans.test,deputy@seans.test');
+    app = started.instance;
+    refreshUrl = started.refreshUrl;
+    auth = createGrpcClient(AuthServiceService, `127.0.0.1:${started.grpc}`);
   });
 
   afterAll(async () => {
     auth?.close();
     await app?.close();
     await mailbox.close();
+    await deleteQueues(mailboxName);
     await redis.del(SUSPEND_ROTATION_KEY);
     redis.disconnect();
+    await db.end().catch(() => {});
     await database.drop();
   });
 
   const newEmail = () => `${uniqueName('ana')}@seans.test`;
   const newIp = () => uniqueName('ip');
-  const codeFor = (email: string) =>
-    eventually(async () => {
-      const message = mail.findLast((m) => m.email === email.toLowerCase());
+  /** Asks for a code and waits for that one: an earlier one to the same address does not count. */
+  async function requestCode(email: string) {
+    const before = mail.length;
+    const { challengeId } = await auth.sendOtp({ email, locale: 'ro', ip: newIp() });
+    const code = await eventually(async () => {
+      const message = mail.slice(before).find((m) => m.email === email.toLowerCase());
       if (!message) throw new Error('no code yet');
       return message.code;
     });
+    return { challengeId, code };
+  }
 
   async function login(email = newEmail()) {
-    const { challengeId } = await auth.sendOtp({ email, locale: 'ro', ip: newIp() });
-    const code = await codeFor(email);
+    const { challengeId, code } = await requestCode(email);
     const session = await auth.verifyOtp({ challengeId, code, userAgent: 'Firefox' });
     const claims = accessTokens.verify(session.accessToken);
     if (!claims) throw new Error('the access token does not verify');
@@ -91,8 +114,8 @@ describe('auth', () => {
     return { ...session, claims, identity: { accountId, role, sessionId } satisfies Identity };
   }
 
-  const refresh = (token: string, init: RequestInit = {}) =>
-    fetch(refreshUrl, {
+  const refresh = (token: string, init: RequestInit = {}, url = refreshUrl) =>
+    fetch(url, {
       method: 'POST',
       ...init,
       headers: { cookie: `seans_refresh=${token}`, origin: 'https://seans.test', ...init.headers },
@@ -102,6 +125,20 @@ describe('auth', () => {
       .getSetCookie()
       .find((c) => c.startsWith('seans_refresh='))
       ?.match(/=([^;]*)/)?.[1];
+
+  /** The cookie of that session as it was some hours ago. */
+  const cookieFrom = (identity: Identity, generation: number, hoursAgo: number) => {
+    const issuedAt = now() - hoursAgo * HOUR;
+    return refreshTokens.sign({ ...identity, generation, expiresAt: endOf(issuedAt) }, issuedAt)
+      .token;
+  };
+  const sessionRow = async (sessionId: string) => {
+    const { rows } = await db.query(
+      'SELECT generation, extract(epoch FROM expires_at)::int AS ends FROM sessions WHERE id = $1',
+      [sessionId],
+    );
+    return rows[0] as { generation: number; ends: number };
+  };
 
   describe('codes', () => {
     it('creates the account at the first login and finds it at the second', async () => {
@@ -115,17 +152,13 @@ describe('auth', () => {
     });
 
     it('accepts a code only once', async () => {
-      const email = newEmail();
-      const { challengeId } = await auth.sendOtp({ email, locale: 'ro', ip: newIp() });
-      const request = { challengeId, code: await codeFor(email), userAgent: '' };
+      const request = { ...(await requestCode(newEmail())), userAgent: '' };
       await auth.verifyOtp(request);
       await expect(auth.verifyOtp(request)).rejects.toMatchObject({ reason: 'otp_expired' });
     });
 
     it('burns the code after five wrong guesses, even when they race', async () => {
-      const email = newEmail();
-      const { challengeId } = await auth.sendOtp({ email, locale: 'ro', ip: newIp() });
-      const code = await codeFor(email);
+      const { challengeId, code } = await requestCode(newEmail());
       const wrong = code === '000000' ? '111111' : '000000';
       const guesses = await Promise.allSettled(
         Array.from({ length: 20 }, () =>
@@ -181,7 +214,7 @@ describe('auth', () => {
 
     it('replaces a cookie older than a day, and lets a second tab catch up', async () => {
       const { identity } = await login();
-      const dayOld = refreshTokens.sign({ ...identity, generation: 0 }, now() - 25 * HOUR).token;
+      const dayOld = cookieFrom(identity, 0, 25);
       const [one, two] = await Promise.all([refresh(dayOld), refresh(dayOld)]);
       expect([one.status, two.status]).toEqual([200, 200]);
       for (const response of [one, two]) {
@@ -190,14 +223,43 @@ describe('auth', () => {
       }
     });
 
+    it('never gives a cookie that outlives its session', async () => {
+      const { refreshToken, identity } = await login();
+      const { ends } = await sessionRow(identity.sessionId);
+      expect(refreshTokens.verify(refreshToken)?.expiresAt).toBe(ends);
+
+      await db.query(`UPDATE sessions SET expires_at = now() + interval '1 day' WHERE id = $1`, [
+        identity.sessionId,
+      ]);
+      const dayOld = cookieFrom(identity, 0, 25);
+      // The rotation, and then the tab that was late for it.
+      for (const response of [await refresh(dayOld), await refresh(dayOld)]) {
+        const token = refreshTokens.verify(newRefreshToken(response) ?? '');
+        expect(token?.expiresAt).toBe((await sessionRow(identity.sessionId)).ends);
+      }
+    });
+
+    it('does not take a rotation whose answer was lost for a theft', async () => {
+      const { identity } = await login();
+      // The database rotated the session 25 hours ago, and the connection broke before it said
+      // so. The browser was given its old generation again, signed in that minute.
+      await db.query(
+        `UPDATE sessions SET generation = 1, rotated_at = now() - interval '25 hours' WHERE id = $1`,
+        [identity.sessionId],
+      );
+      const token = newRefreshToken(await refresh(cookieFrom(identity, 0, 25)));
+      expect(refreshTokens.verify(token ?? '')).toMatchObject({ generation: 1 });
+
+      // A copy made before that is still a copy.
+      expect((await refresh(cookieFrom(identity, 0, 49))).status).toBe(401);
+    });
+
     it('closes the session when an old copy of the cookie comes back', async () => {
       const { identity } = await login();
-      const at = (generation: number, hoursAgo: number) =>
-        refreshTokens.sign({ ...identity, generation }, now() - hoursAgo * HOUR).token;
-      const stolen = at(0, 75);
+      const stolen = cookieFrom(identity, 0, 75);
       const first = newRefreshToken(await refresh(stolen));
       expect(first).toBeDefined();
-      expect(newRefreshToken(await refresh(at(1, 25)))).toBeDefined();
+      expect(newRefreshToken(await refresh(cookieFrom(identity, 1, 25)))).toBeDefined();
 
       const replay = await refresh(stolen);
       expect(replay.status).toBe(401);
@@ -208,7 +270,7 @@ describe('auth', () => {
 
     it('does not rotate while the lever is on', async () => {
       const { identity } = await login();
-      const dayOld = refreshTokens.sign({ ...identity, generation: 0 }, now() - 25 * HOUR).token;
+      const dayOld = cookieFrom(identity, 0, 25);
       await redis.set(SUSPEND_ROTATION_KEY, '1', 'EX', 60);
       await app.get(SessionGuard).poll();
       expect(newRefreshToken(await refresh(dayOld))).toBeUndefined();
@@ -274,10 +336,56 @@ describe('auth', () => {
     });
   });
 
+  describe('someone taken off the list of administrators', () => {
+    const roleOf = async (email: string) =>
+      (await db.query('SELECT role FROM accounts WHERE email = $1', [email])).rows[0]?.role;
+
+    it('loses the role and the sessions together, or neither', async () => {
+      const { refreshToken } = await login('chief@seans.test');
+      const withoutChief = 'boss@seans.test,deputy@seans.test';
+
+      await db.query(
+        'ALTER TABLE sessions ADD CONSTRAINT broken CHECK (revoked_at IS NULL) NOT VALID',
+      );
+      await expect(start(withoutChief)).rejects.toThrow();
+      expect(await roleOf('chief@seans.test')).toBe('admin');
+
+      await db.query('ALTER TABLE sessions DROP CONSTRAINT broken');
+      const next = await start(withoutChief);
+      expect(await roleOf('chief@seans.test')).toBe('user');
+      expect((await refresh(refreshToken, {}, next.refreshUrl)).status).toBe(401);
+      await next.instance.close();
+    });
+
+    it('does not keep the role by logging in for the first time at that very moment', async () => {
+      // A login that has read the role and is about to save the session waits here.
+      await db.query(`
+        CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN PERFORM pg_advisory_xact_lock(1); RETURN NEW; END $$;
+        CREATE TRIGGER wait BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION wait();
+        SELECT pg_advisory_lock(1)`);
+      const waiting = async (count: number) => {
+        const { rowCount } = await db.query('SELECT FROM pg_locks WHERE NOT granted');
+        expect(rowCount).toBe(count);
+      };
+      const loggingIn = login('deputy@seans.test');
+      await eventually(() => waiting(1));
+      const starting = start('boss@seans.test');
+      await Promise.race([starting, eventually(() => waiting(2))]);
+      await db.query('SELECT pg_advisory_unlock(1)');
+
+      const { refreshToken } = await loggingIn;
+      const next = await starting;
+      expect((await refresh(refreshToken, {}, next.refreshUrl)).status).toBe(401);
+      await next.instance.close();
+      await db.query('DROP TRIGGER wait ON sessions');
+    });
+  });
+
   // Last: it takes the database away.
   it('keeps refreshing with the database gone', async () => {
     const { refreshToken, identity } = await login();
-    const dayOld = refreshTokens.sign({ ...identity, generation: 0 }, now() - 25 * HOUR).token;
+    const dayOld = cookieFrom(identity, 0, 25);
     const admin = new Client({ connectionString: testUrls.postgres });
     await admin.connect();
     const name = new URL(database.url).pathname.slice(1);
@@ -287,9 +395,15 @@ describe('auth', () => {
     ]);
     try {
       expect((await refresh(refreshToken)).status).toBe(200);
-      const postponed = await refresh(dayOld);
-      expect(postponed.status).toBe(200);
-      expect(newRefreshToken(postponed)).toBeUndefined();
+      // The rotation waits for tomorrow, with the same generation and the same end.
+      const postponed = refreshTokens.verify(newRefreshToken(await refresh(dayOld)) ?? '');
+      expect(postponed).toMatchObject({ generation: 0, expiresAt: endOf(now() - 25 * HOUR) });
+      expect(postponed?.issuedAt).toBeGreaterThan(now() - HOUR);
+
+      // Whoever could not log out keeps the cookie, to try again.
+      const failed = await refresh(refreshToken, { method: 'DELETE' });
+      expect(failed.status).toBe(500);
+      expect(failed.headers.getSetCookie()).toEqual([]);
     } finally {
       await admin.query(`ALTER DATABASE ${name} ALLOW_CONNECTIONS true`);
       await admin.end();

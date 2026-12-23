@@ -1,29 +1,49 @@
 #!/usr/bin/env node
 // Creates .secrets/ for docker compose and for local development. Existing files are kept,
 // so running it again after a new secret is introduced only adds what is missing.
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const folder = fileURLToPath(new URL('../.secrets/', import.meta.url));
+const folder = process.argv[2] ?? fileURLToPath(new URL('../.secrets/', import.meta.url));
 mkdirSync(folder, { recursive: true, mode: 0o700 });
+
+const pathOf = (name) => join(folder, name);
+const random = (bytes = 32) => randomBytes(bytes).toString('base64url');
 
 const created = [];
 function secret(name, make) {
-  const file = join(folder, name);
-  if (existsSync(file)) return;
-  // Containers run as another user and must be able to read the file; the folder is closed.
-  writeFileSync(file, make(), { mode: 0o644 });
+  if (existsSync(pathOf(name))) return;
+  // Under another name first: a run that is cut short must not leave half a file behind.
+  // Containers run as another user and must be able to read it; the folder is closed.
+  writeFileSync(`${pathOf(name)}.new`, make(), { mode: 0o644 });
+  renameSync(`${pathOf(name)}.new`, pathOf(name));
   created.push(name);
 }
-const random = (bytes = 32) => randomBytes(bytes).toString('base64url');
 
-if (!existsSync(join(folder, 'access_private_key'))) {
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  secret('access_private_key', () => privateKey.export({ type: 'pkcs8', format: 'pem' }));
-  secret('access_public_keys', () => publicKey.export({ type: 'spki', format: 'pem' }));
+/** The same secret in two files. The second is made from the first, now or in a later run. */
+function pair([first, make], [second, derive]) {
+  if (!existsSync(pathOf(first)) && existsSync(pathOf(second))) {
+    console.error(
+      `${second} is here, but ${first} is not. They hold the same secret, and a new ${first} ` +
+        `would not fit. Put the old one back, or delete ${second} as well and start with empty ` +
+        'data: docker compose down -v.',
+    );
+    process.exit(1);
+  }
+  secret(first, make);
+  secret(second, () => derive(readFileSync(pathOf(first), 'utf8').trim()));
 }
+const passwordIn = (url) => decodeURIComponent(new URL(url).password);
+
+pair(
+  [
+    'access_private_key',
+    () => generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  ],
+  ['access_public_keys', (pem) => createPublicKey(pem).export({ type: 'spki', format: 'pem' })],
+);
 secret('refresh_secrets', () => random(48));
 secret('otp_pepper', () => random(48));
 
@@ -35,17 +55,15 @@ for (const service of ['auth', 'users', 'notification', 'catalog', 'rating']) {
 }
 
 for (const store of ['state', 'cache']) {
-  if (existsSync(join(folder, `redis_${store}_url`))) continue;
-  const password = random();
-  secret(`redis_${store}_url`, () => `redis://:${password}@redis-${store}:6379`);
-  secret(`redis_${store}.conf`, () => `requirepass ${password}\n`);
+  pair(
+    [`redis_${store}_url`, () => `redis://:${random()}@redis-${store}:6379`],
+    [`redis_${store}.conf`, (url) => `requirepass ${passwordIn(url)}\n`],
+  );
 }
-
-if (!existsSync(join(folder, 'rabbitmq_url'))) {
-  const password = random();
-  secret('rabbitmq_url', () => `amqp://seans:${password}@rabbitmq:5672`);
-  secret('rabbitmq.conf', () => `default_user = seans\ndefault_pass = ${password}\n`);
-}
+pair(
+  ['rabbitmq_url', () => `amqp://seans:${random()}@rabbitmq:5672`],
+  ['rabbitmq.conf', (url) => `default_user = seans\ndefault_pass = ${passwordIn(url)}\n`],
+);
 
 // Mailpit keeps every email on this machine. For real ones, write your provider's address:
 // smtps://user:password@smtp.example.com

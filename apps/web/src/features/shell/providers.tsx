@@ -6,8 +6,8 @@ import type { ClientMessages, Locale } from '@/i18n';
 import { ApiError } from '@/shared/api/error';
 import { backoff } from '@/shared/lib/backoff';
 import { useSendVote } from '@/shared/lib/use-send-vote';
-import { useSession } from '@/shared/lib/use-session';
-import { sendPendingVotes } from '@/shared/lib/votes-outbox';
+import { useAccount } from '@/shared/lib/use-session';
+import { claimVotes, sendPendingVotes } from '@/shared/lib/votes-outbox';
 import { I18nProvider } from '@/shared/ui/i18n';
 
 const SEND_AGAIN_MS = 20_000;
@@ -52,12 +52,13 @@ export function Providers({
 
 /** Sends the votes that are waiting, as soon as there is someone to send them for. */
 function PendingVotes() {
-  const member = useSession() === 'member';
+  const account = useAccount();
   const { mutateAsync } = useSendVote();
 
   useEffect(() => {
-    if (!member) return;
-    const send = () => sendPendingVotes((filmId, vote) => mutateAsync({ filmId, vote }));
+    if (!account) return;
+    claimVotes(account);
+    const send = () => sendPendingVotes(account, mutateAsync);
     void send();
     window.addEventListener('online', send);
     // The network can be fine and the service away. Not every browser comes back at once.
@@ -66,7 +67,7 @@ function PendingVotes() {
       window.removeEventListener('online', send);
       clearInterval(timer);
     };
-  }, [member, mutateAsync]);
+  }, [account, mutateAsync]);
 
   return null;
 }
