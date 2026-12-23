@@ -241,7 +241,7 @@ export const ro = {
     errors: {
       retry: 'Încearcă din nou',
       generic: 'Nu a mers. Încearcă din nou peste câteva secunde.',
-      offline: 'Nu ai conexiune la internet.',
+      offline: 'Nu ai conexiune la internet. Încearcă din nou când revine.',
       email: 'Adresa nu pare completă. Verifică partea de după @.',
       code: 'Codul are șase cifre.',
       otp_wrong: forms({
