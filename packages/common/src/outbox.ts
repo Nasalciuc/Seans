@@ -36,6 +36,9 @@ export async function addToOutbox<T extends EventType>(
   await tx.insert(outbox).values({ type, data: encodeEvent(type, data) });
 }
 
+/** To the microsecond: the same film can be published twice in one millisecond. */
+const occurredAt = sql<string>`to_char(${outbox.occurredAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
 const BATCH = 100;
 const LEASE_SECONDS = 30;
 const KEEP_DAYS = 14;
@@ -54,7 +57,7 @@ export class OutboxRelay {
   constructor(
     private readonly db: Database,
     private readonly bus: EventBus,
-    logger: Logger,
+    private readonly logger: Logger,
   ) {
     this.job = new Periodic('outbox', 500, () => this.drain(), logger);
   }
@@ -71,6 +74,7 @@ export class OutboxRelay {
     while ((await this.publishBatch()) === BATCH);
   }
 
+  /** Returns how many it took. If that is less than a batch, there is nothing left to take now. */
   async publishBatch(): Promise<number> {
     await this.measure();
     const leased = await this.db
@@ -90,12 +94,12 @@ export class OutboxRelay {
             .for('update', { skipLocked: true }),
         ),
       )
-      .returning();
+      .returning({ id: outbox.id, type: outbox.type, data: outbox.data, occurredAt });
 
     leased.sort((a, b) => (a.id < b.id ? -1 : 1));
 
     const published: string[] = [];
-    const notTaken = new Map<EventType, NoQueueError>();
+    const notTaken = new Set<EventType>();
     try {
       for (const { id, type, data, occurredAt } of leased) {
         if (notTaken.has(type)) continue;
@@ -104,7 +108,7 @@ export class OutboxRelay {
           published.push(id);
         } catch (error) {
           if (!(error instanceof NoQueueError)) throw error;
-          notTaken.set(type, error);
+          notTaken.add(type);
         }
       }
     } finally {
@@ -115,8 +119,10 @@ export class OutboxRelay {
           .where(inArray(outbox.id, published));
       }
     }
-    const [problem] = notTaken.values();
-    if (problem) throw problem;
+    // Not a failure of ours: we go on, and look at these again when their lease runs out.
+    if (notTaken.size > 0) {
+      this.logger.warn({ types: [...notTaken] }, 'no service takes these events yet');
+    }
     return leased.length;
   }
 
