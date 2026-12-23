@@ -1,4 +1,4 @@
-import { asc, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { Database, Executor } from './db.js';
 import {
@@ -53,6 +53,9 @@ const KEEP_DAYS = 14;
  */
 export class OutboxRelay {
   private readonly job: Periodic;
+  private stopping = false;
+  /** Types that no service takes yet, and when to try them again. */
+  private readonly notTaken = new Map<EventType, number>();
 
   constructor(
     private readonly db: Database,
@@ -66,17 +69,20 @@ export class OutboxRelay {
     this.job.start();
   }
 
+  /** The batch in work is finished. The next ones are left for whoever comes after us. */
   stop(): Promise<void> {
+    this.stopping = true;
     return this.job.stop();
   }
 
   private async drain(): Promise<void> {
-    while ((await this.publishBatch()) === BATCH);
+    while (!this.stopping && (await this.publishBatch()) === BATCH);
   }
 
   /** Returns how many it took. If that is less than a batch, there is nothing left to take now. */
   async publishBatch(): Promise<number> {
     await this.measure();
+    for (const [type, until] of this.notTaken) if (until < Date.now()) this.notTaken.delete(type);
     const leased = await this.db
       .update(outbox)
       .set({ lockedUntil: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
@@ -87,7 +93,11 @@ export class OutboxRelay {
             .select({ id: outbox.id })
             .from(outbox)
             .where(
-              sql`${outbox.publishedAt} IS NULL AND (${outbox.lockedUntil} IS NULL OR ${outbox.lockedUntil} < now())`,
+              and(
+                isNull(outbox.publishedAt),
+                or(isNull(outbox.lockedUntil), lt(outbox.lockedUntil, sql`now()`)),
+                notInArray(outbox.type, [...this.notTaken.keys()]),
+              ),
             )
             .orderBy(asc(outbox.id))
             .limit(BATCH)
@@ -99,16 +109,17 @@ export class OutboxRelay {
     leased.sort((a, b) => (a.id < b.id ? -1 : 1));
 
     const published: string[] = [];
-    const notTaken = new Set<EventType>();
     try {
       for (const { id, type, data, occurredAt } of leased) {
-        if (notTaken.has(type)) continue;
+        if (this.notTaken.has(type)) continue;
         try {
           await this.bus.publishEncoded(type, data, { id, occurredAt });
           published.push(id);
         } catch (error) {
           if (!(error instanceof NoQueueError)) throw error;
-          notTaken.add(type);
+          // Not a failure of ours. All events of this type wait as long as this one's lease.
+          this.notTaken.set(type, Date.now() + LEASE_SECONDS * 1000);
+          this.logger.warn({ type }, 'no service takes this event yet');
         }
       }
     } finally {
@@ -118,10 +129,6 @@ export class OutboxRelay {
           .set({ publishedAt: sql`now()` })
           .where(inArray(outbox.id, published));
       }
-    }
-    // Not a failure of ours: we go on, and look at these again when their lease runs out.
-    if (notTaken.size > 0) {
-      this.logger.warn({ types: [...notTaken] }, 'no service takes these events yet');
     }
     return leased.length;
   }
