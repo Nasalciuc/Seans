@@ -87,7 +87,8 @@ export type EventHandlers = {
 
 export interface PublishOptions {
   id?: string;
-  occurredAt?: Date;
+  /** ISO 8601. Not a Date, which would cut the time of the outbox down to milliseconds. */
+  occurredAt?: string;
 }
 
 export interface BusOptions {
@@ -155,7 +156,7 @@ export class EventBus {
     const envelope = {
       id: options.id ?? crypto.randomUUID(),
       type,
-      occurredAt: (options.occurredAt ?? new Date()).toISOString(),
+      occurredAt: options.occurredAt ?? new Date().toISOString(),
       producer: this.service,
       traceId: currentContext()?.requestId,
       version: 1,
