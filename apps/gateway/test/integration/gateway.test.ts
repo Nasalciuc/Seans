@@ -122,7 +122,9 @@ describe('gateway', () => {
       ],
       [
         'an expired token',
-        { authorization: `Bearer ${signer.sign(identity, Date.now() / 1000 - 901).token}` },
+        {
+          authorization: `Bearer ${signer.sign(identity, Math.floor(Date.now() / 1000) - 901).token}`,
+        },
       ],
     ])('refuses %s', async (_name, headers) => {
       const response = await get('/me/watchlist', headers as Record<string, string>);
