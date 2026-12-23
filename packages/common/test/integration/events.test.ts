@@ -9,8 +9,8 @@ describe('EventBus', () => {
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
   const open: EventBus[] = [];
 
-  const bus = (service: string) => {
-    const created = new EventBus(broker.url, service, testLogger, { retryDelaysMs: [20, 20] });
+  const bus = (service: string, url = broker.url) => {
+    const created = new EventBus(url, service, testLogger, { retryDelaysMs: [20, 20] });
     open.push(created);
     return created;
   };
@@ -159,8 +159,7 @@ describe('EventBus', () => {
   });
 
   it('reports a failure instead of queueing when the broker is away', async () => {
-    const lonely = new EventBus('amqp://127.0.0.1:1', 'lonely', testLogger);
+    const lonely = bus('lonely', 'amqp://127.0.0.1:1');
     await expect(lonely.publish('rating.film.updated', data)).rejects.toThrow();
-    await lonely.close();
   });
 });

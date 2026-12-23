@@ -14,7 +14,7 @@ import {
   uniqueName,
 } from '@seans/common/testing';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { type Config, readConfig } from '../../src/config.js';
 import { Mailer } from '../../src/mailer.js';
 import { serviceOptions } from '../../src/notification.module.js';
@@ -169,17 +169,21 @@ describe('notification', () => {
 
   it('gives up on a mail server that takes the call and then says nothing', async () => {
     const silent = createServer().listen(0, '127.0.0.1');
+    onTestFinished(() => void silent.close());
     await once(silent, 'listening');
     const { port } = silent.address() as AddressInfo;
     const mailer = new Mailer({ SMTP_URL: `smtp://127.0.0.1:${port}` } as Config);
     const mail = { to: newEmail(), subject: 'Cod', text: '048215', html: '048215' };
     await expect(mailer.send('1', mail)).rejects.toThrow('Greeting never received');
-    silent.close();
   }, 8000);
 
   it('does not send a code that has already expired', async () => {
     const email = newEmail();
     const id = await deliver(request(email, 'ro', -1000));
+    // A second copy has nothing to wait for.
+    const retried = await finished('retried');
+    await deliver(request(email, 'ro', -1000), 1, id);
+    expect(await finished('retried')).toBe(retried);
     expect(await inboxOf(email)).toHaveLength(0);
     const { rows } = await db.query('SELECT sent_at FROM deliveries WHERE event_id = $1', [id]);
     expect(rows).toEqual([{ sent_at: null }]);

@@ -58,10 +58,10 @@ describe('gateway', () => {
   const catalog: FakeHandlers<typeof CatalogServiceService> = {};
   const rating: FakeHandlers<typeof RatingServiceService> = {};
   const fakes: { stop(): void }[] = [];
-  let app: INestApplicationContext;
+  const running: INestApplicationContext[] = [];
   let base: string;
-  /** One instance. `TRUSTED_PROXIES` are the addresses it lets speak for a visitor. */
-  let start: (TRUSTED_PROXIES?: string) => Promise<{ app: INestApplicationContext; base: string }>;
+  /** One instance, by its address. `TRUSTED_PROXIES` are those it lets speak for a visitor. */
+  let start: (TRUSTED_PROXIES?: string) => Promise<string>;
 
   beforeAll(async () => {
     const started = await Promise.all([
@@ -84,13 +84,13 @@ describe('gateway', () => {
         ACCESS_PUBLIC_KEYS: keys.publicKey,
         TRUSTED_PROXIES,
       });
-      const started = await createService(serviceOptions(config, testLogger));
-      return { app: started, base: `http://127.0.0.1:${port}/api/v1` };
+      running.push(await createService(serviceOptions(config, testLogger)));
+      return `http://127.0.0.1:${port}/api/v1`;
     };
-    ({ app, base } = await start());
+    base = await start();
   });
   afterAll(async () => {
-    await app?.close();
+    await Promise.all(running.map((instance) => instance.close()));
     for (const fake of fakes) fake.stop();
   });
   beforeEach(() => {
@@ -350,7 +350,7 @@ describe('gateway', () => {
 
       // As Traefik says it, with another proxy in front of it.
       const behind = await start('127.0.0.1');
-      await fetch(`${behind.base}/auth/otp`, {
+      await fetch(`${behind}/auth/otp`, {
         method: 'POST',
         body: JSON.stringify(body),
         headers: {
@@ -360,7 +360,6 @@ describe('gateway', () => {
         },
       });
       expect(ip).toBe('9.9.9.9');
-      await behind.app.close();
     });
   });
 
