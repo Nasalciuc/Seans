@@ -12,8 +12,8 @@ type Account = string | null | undefined;
 export const mine = (account: Account, ...what: string[]) => ['mine', account, ...what];
 export const myFilmKey = (account: Account, filmId: string) => mine(account, 'film', filmId);
 
-/** A vote can wait for this answer, and the next vote waits for that one. */
-const TIMEOUT_MS = 10_000;
+/** Only a part of it, if something was saved before the first answer came. */
+type Known = Partial<MyFilmState>;
 
 /** The personal part of a film page: my vote, my review, my list. One request for all three. */
 export function useMyFilm(filmId: string) {
@@ -21,13 +21,8 @@ export function useMyFilm(filmId: string) {
   return useQuery({
     queryKey: myFilmKey(account, filmId),
     enabled: Boolean(account),
-    queryFn: () =>
-      unwrap(
-        personalApi.GET('/api/v1/me/films/{id}', {
-          params: { path: { id: filmId } },
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        }),
-      ),
+    queryFn: (): Promise<Known> =>
+      unwrap(personalApi.GET('/api/v1/me/films/{id}', { params: { path: { id: filmId } } })),
   });
 }
 
@@ -39,11 +34,9 @@ export async function keepMyFilm(
   queries: QueryClient,
   account: Account,
   filmId: string,
-  change: Partial<MyFilmState>,
+  change: Known,
 ): Promise<void> {
   const queryKey = myFilmKey(account, filmId);
   await queries.cancelQueries({ queryKey });
-  const state = queries.setQueryData<MyFilmState>(queryKey, (old) => old && { ...old, ...change });
-  // Nothing was known yet. What is asked now has the change in it, so that is worth waiting for.
-  if (!state) await queries.invalidateQueries({ queryKey });
+  queries.setQueryData<Known>(queryKey, (known) => ({ ...known, ...change }));
 }

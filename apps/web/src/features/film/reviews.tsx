@@ -117,6 +117,7 @@ function MyReview({ filmId }: { filmId: string }) {
   const params = { params: { path: { id: filmId } } };
 
   const { data, error, refetch } = useMyFilm(filmId);
+  const known = data?.review !== undefined;
   const mine = data?.review?.body;
 
   const save = useMutation({
@@ -142,9 +143,9 @@ function MyReview({ filmId }: { filmId: string }) {
       </Link>
     );
   }
-  if (error && !data) return <TryAgain error={error} again={refetch} />;
+  if (error && !known) return <TryAgain error={error} again={refetch} />;
   // Before we know, the place is kept and nothing is promised.
-  if (!data) return <div className="h-12" />;
+  if (!known) return <div className="h-12" />;
 
   if (draft === null) {
     return (
