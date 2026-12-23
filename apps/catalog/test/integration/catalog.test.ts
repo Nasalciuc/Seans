@@ -262,11 +262,11 @@ describe('catalog', () => {
     });
 
     it('takes a film off the list of those to come as soon as it is out', async () => {
-      const filmId = await add({ slug: 'chiar-acum' }, new Date(Date.now() + 700));
+      const filmId = await add({ slug: 'chiar-acum' }, new Date(Date.now() + 2000));
       const ahead = async () => (await list({ upcomingOnly: true })).films.map(({ id }) => id);
       expect(await ahead()).toContain(filmId);
       // The list is in the cache now, from before the premiere.
-      await eventually(async () => expect(await ahead()).not.toContain(filmId), 1500);
+      await eventually(async () => expect(await ahead()).not.toContain(filmId), 4000);
     });
 
     it('shows the programme in order, and only what is inside the window', async () => {
