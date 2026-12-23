@@ -1,0 +1,353 @@
+# The whole system, as it would run on a server:
+#
+#   docker compose -f compose.yaml up -d --build
+#
+# Plain `docker compose up` also reads compose.override.yaml, which turns it into a demo.
+# Both need the files made by `node tools/secrets.mjs`.
+name: seans
+
+x-site: &site ${SITE_URL:-http://localhost:8080}
+
+# Traefik's address on the two networks it shares with us. The services believe what this
+# address says about a client, and nobody else.
+x-traefik-on-site: &traefik-on-site 172.30.73.2
+x-traefik-on-refresh: &traefik-on-refresh 172.30.74.2
+
+x-container: &container
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: { driver: local, options: { max-size: 10m, max-file: "3" } }
+
+x-service: &service
+  <<: *container
+  mem_limit: 256m
+  stop_grace_period: 20s
+
+# Runs once and stops. The service behind it waits for it to succeed.
+x-job: &job
+  <<: *container
+  restart: "no"
+  mem_limit: 256m
+
+x-build: &build
+  context: .
+  dockerfile: infra/docker/Dockerfile
+  target: service
+
+services:
+  # ---------------------------------------------------------------- edge --
+  traefik:
+    <<: *container
+    image: traefik:v3.8.3
+    user: "65532:65532"
+    mem_limit: 128m
+    # The only door. Docker opens a published port to the world, even on a server where ufw
+    # says otherwise, so nothing else has a `ports` line. tests/infra checks it.
+    ports: ["${PORT:-8080}:8080"]
+    volumes: ["./infra/traefik:/etc/traefik:ro"]
+    networks:
+      public:
+      site: { ipv4_address: *traefik-on-site }
+      refresh: { ipv4_address: *traefik-on-refresh }
+    healthcheck:
+      { test: [CMD, traefik, healthcheck], interval: 10s, start_period: 10s, start_interval: 1s }
+
+  web:
+    <<: *service
+    image: seans/web:${TAG:-dev}
+    build: { <<: *build, target: web }
+    mem_limit: 384m
+    tmpfs: [/tmp, /app/.next/cache]
+    environment:
+      GATEWAY_URL: http://gateway:4000
+      SITE_URL: *site
+    networks: [site]
+    depends_on: { gateway: { condition: service_healthy } }
+
+  gateway:
+    <<: *service
+    image: seans/gateway:${TAG:-dev}
+    build: { <<: *build, args: { SERVICE: gateway } }
+    environment:
+      AUTH_URL: auth:50051
+      USERS_URL: users:50052
+      CATALOG_URL: catalog:50053
+      RATING_URL: rating:50054
+      REDIS_STATE_URL_FILE: /run/secrets/redis_state_url
+      ACCESS_PUBLIC_KEYS_FILE: /run/secrets/access_public_keys
+      TRUSTED_PROXIES: *traefik-on-site
+    secrets: [redis_state_url, access_public_keys]
+    networks: [site, app]
+    depends_on:
+      redis-state: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      users: { condition: service_healthy }
+      catalog: { condition: service_healthy }
+      rating: { condition: service_healthy }
+
+  # ------------------------------------------------------------ services --
+  auth:
+    <<: *service
+    image: seans/auth:${TAG:-dev}
+    build: &auth { <<: *build, args: { SERVICE: auth } }
+    environment:
+      DATABASE_URL_FILE: /run/secrets/auth_database_url
+      REDIS_STATE_URL_FILE: /run/secrets/redis_state_url
+      RABBITMQ_URL_FILE: /run/secrets/rabbitmq_url
+      ACCESS_PRIVATE_KEY_FILE: /run/secrets/access_private_key
+      REFRESH_SECRETS_FILE: /run/secrets/refresh_secrets
+      OTP_PEPPER_FILE: /run/secrets/otp_pepper
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      WEB_ORIGIN: *site
+      TRUSTED_PROXIES: *traefik-on-refresh
+    secrets:
+      - auth_database_url
+      - redis_state_url
+      - rabbitmq_url
+      - access_private_key
+      - refresh_secrets
+      - otp_pepper
+    networks: [refresh, app, data]
+    depends_on:
+      auth-migrate: { condition: service_completed_successfully }
+      redis-state: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  auth-migrate:
+    <<: *job
+    image: seans/auth:${TAG:-dev}
+    build: *auth
+    command: [node, dist/migrate.js]
+    environment: { MIGRATE_DATABASE_URL_FILE: /run/secrets/auth_migrate_database_url }
+    secrets: [auth_migrate_database_url]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  users:
+    <<: *service
+    image: seans/users:${TAG:-dev}
+    build: &users { <<: *build, args: { SERVICE: users } }
+    environment: { DATABASE_URL_FILE: /run/secrets/users_database_url }
+    secrets: [users_database_url]
+    networks: [app, data]
+    depends_on: { users-migrate: { condition: service_completed_successfully } }
+
+  users-migrate:
+    <<: *job
+    image: seans/users:${TAG:-dev}
+    build: *users
+    command: [node, dist/migrate.js]
+    environment: { MIGRATE_DATABASE_URL_FILE: /run/secrets/users_migrate_database_url }
+    secrets: [users_migrate_database_url]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  notification:
+    <<: *service
+    image: seans/notification:${TAG:-dev}
+    build: &notification { <<: *build, args: { SERVICE: notification } }
+    environment:
+      DATABASE_URL_FILE: /run/secrets/notification_database_url
+      RABBITMQ_URL_FILE: /run/secrets/rabbitmq_url
+      SMTP_URL_FILE: /run/secrets/smtp_url
+      MAIL_FROM: ${MAIL_FROM:-Seans <no-reply@seans.test>}
+    secrets: [notification_database_url, rabbitmq_url, smtp_url]
+    networks: [data, outbound]
+    depends_on:
+      notification-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  notification-migrate:
+    <<: *job
+    image: seans/notification:${TAG:-dev}
+    build: *notification
+    command: [node, dist/migrate.js]
+    environment: { MIGRATE_DATABASE_URL_FILE: /run/secrets/notification_migrate_database_url }
+    secrets: [notification_migrate_database_url]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  catalog:
+    <<: *service
+    image: seans/catalog:${TAG:-dev}
+    build: &catalog { <<: *build, args: { SERVICE: catalog } }
+    environment:
+      DATABASE_URL_FILE: /run/secrets/catalog_database_url
+      REDIS_CACHE_URL_FILE: /run/secrets/redis_cache_url
+      RABBITMQ_URL_FILE: /run/secrets/rabbitmq_url
+      TMDB_TOKEN_FILE: /run/secrets/tmdb_token
+    secrets: [catalog_database_url, redis_cache_url, rabbitmq_url, tmdb_token]
+    networks: [app, data, outbound]
+    depends_on:
+      catalog-migrate: { condition: service_completed_successfully }
+      redis-cache: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  catalog-migrate:
+    <<: *job
+    image: seans/catalog:${TAG:-dev}
+    build: *catalog
+    command: [node, dist/migrate.js]
+    environment: { MIGRATE_DATABASE_URL_FILE: /run/secrets/catalog_migrate_database_url }
+    secrets: [catalog_migrate_database_url]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  rating:
+    <<: *service
+    image: seans/rating:${TAG:-dev}
+    build: &rating { <<: *build, args: { SERVICE: rating } }
+    environment:
+      DATABASE_URL_FILE: /run/secrets/rating_database_url
+      RABBITMQ_URL_FILE: /run/secrets/rabbitmq_url
+      CATALOG_URL: catalog:50053
+    secrets: [rating_database_url, rabbitmq_url]
+    networks: [app, data]
+    depends_on:
+      rating-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  rating-migrate:
+    <<: *job
+    image: seans/rating:${TAG:-dev}
+    build: *rating
+    command: [node, dist/migrate.js]
+    environment: { MIGRATE_DATABASE_URL_FILE: /run/secrets/rating_migrate_database_url }
+    secrets: [rating_migrate_database_url]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  # ---------------------------------------------------------------- data --
+  postgres:
+    <<: *container
+    image: postgres:18.7-trixie
+    user: postgres
+    mem_limit: 512m
+    shm_size: 128m
+    # An index is worth using here: the disk is an SSD, where a random read costs about the same.
+    command: [postgres, -c, random_page_cost=1.1, -c, log_min_duration_statement=500]
+    environment: { POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password }
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    tmpfs: [/tmp, "/var/run/postgresql:uid=999,gid=999,mode=3775"]
+    secrets:
+      - postgres_password
+      - auth_database_url
+      - auth_migrate_database_url
+      - users_database_url
+      - users_migrate_database_url
+      - notification_database_url
+      - notification_migrate_database_url
+      - catalog_database_url
+      - catalog_migrate_database_url
+      - rating_database_url
+      - rating_migrate_database_url
+    networks: [data]
+    # Over TCP, because the first start runs init.sh on a server that listens only on a socket.
+    healthcheck:
+      {
+        test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres],
+        interval: 10s,
+        start_period: 60s,
+        start_interval: 1s,
+      }
+
+  redis-state:
+    <<: *container
+    image: valkey/valkey:9.1.4-trixie
+    user: valkey
+    mem_limit: 256m
+    command: [valkey-server, /etc/valkey/state.conf]
+    volumes: ["redis-state:/data", "./infra/valkey:/etc/valkey:ro"]
+    secrets: [redis_state.conf]
+    networks: [app]
+    healthcheck:
+      &answers {
+        test: [CMD-SHELL, "valkey-cli ping | grep -q -e PONG -e NOAUTH"],
+        interval: 10s,
+        start_period: 30s,
+        start_interval: 1s,
+      }
+
+  redis-cache:
+    <<: *container
+    image: valkey/valkey:9.1.4-trixie
+    user: valkey
+    mem_limit: 192m
+    command: [valkey-server, /etc/valkey/cache.conf]
+    volumes: ["./infra/valkey:/etc/valkey:ro"]
+    tmpfs: [/tmp, /data]
+    secrets: [redis_cache.conf]
+    networks: [data]
+    healthcheck: *answers
+
+  rabbitmq:
+    <<: *container
+    image: rabbitmq:4.3.8
+    user: rabbitmq
+    # The data folder is named after the host, so the name must not change.
+    hostname: rabbitmq
+    mem_limit: 512m
+    volumes: ["rabbitmq:/var/lib/rabbitmq"]
+    secrets: [{ source: rabbitmq.conf, target: /etc/rabbitmq/conf.d/20-seans.conf }]
+    networks: [data]
+    healthcheck:
+      {
+        test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity],
+        interval: 30s,
+        timeout: 15s,
+        start_period: 90s,
+        start_interval: 3s,
+      }
+
+networks:
+  # Visitors come in here. Traefik is alone on it.
+  public:
+  # Next.js runs the most code we did not write, so it sees only Traefik and the public API.
+  site:
+    internal: true
+    ipam: { config: [{ subnet: 172.30.73.0/24, ip_range: 172.30.73.128/25 }] }
+  # Traefik to auth, for renewing sessions without passing through the gateway.
+  refresh:
+    internal: true
+    ipam: { config: [{ subnet: 172.30.74.0/24, ip_range: 172.30.74.128/25 }] }
+  # The gateway and the services behind it. No database in sight.
+  app: { internal: true }
+  data: { internal: true }
+  # Two services call the outside world: catalog asks TMDB, notification sends emails.
+  outbound:
+
+volumes:
+  postgres:
+  redis-state:
+  rabbitmq:
+
+secrets:
+  access_private_key: { file: .secrets/access_private_key }
+  access_public_keys: { file: .secrets/access_public_keys }
+  refresh_secrets: { file: .secrets/refresh_secrets }
+  otp_pepper: { file: .secrets/otp_pepper }
+  postgres_password: { file: .secrets/postgres_password }
+  auth_database_url: { file: .secrets/auth_database_url }
+  auth_migrate_database_url: { file: .secrets/auth_migrate_database_url }
+  users_database_url: { file: .secrets/users_database_url }
+  users_migrate_database_url: { file: .secrets/users_migrate_database_url }
+  notification_database_url: { file: .secrets/notification_database_url }
+  notification_migrate_database_url: { file: .secrets/notification_migrate_database_url }
+  catalog_database_url: { file: .secrets/catalog_database_url }
+  catalog_migrate_database_url: { file: .secrets/catalog_migrate_database_url }
+  rating_database_url: { file: .secrets/rating_database_url }
+  rating_migrate_database_url: { file: .secrets/rating_migrate_database_url }
+  redis_state_url: { file: .secrets/redis_state_url }
+  redis_state.conf: { file: .secrets/redis_state.conf }
+  redis_cache_url: { file: .secrets/redis_cache_url }
+  redis_cache.conf: { file: .secrets/redis_cache.conf }
+  rabbitmq_url: { file: .secrets/rabbitmq_url }
+  rabbitmq.conf: { file: .secrets/rabbitmq.conf }
+  smtp_url: { file: .secrets/smtp_url }
+  tmdb_token: { file: .secrets/tmdb_token }

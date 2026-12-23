@@ -1,0 +1,44 @@
+http:
+  routers:
+    api:
+      rule: PathPrefix(`/api/`)
+      service: gateway
+      middlewares: [per-address, small-bodies, compress]
+    # Straight to auth: when everyone comes back at once, the gateway is not in the way.
+    refresh:
+      rule: Path(`/auth/refresh`) && (Method(`POST`) || Method(`DELETE`))
+      service: auth
+      middlewares: [per-address, small-bodies]
+    web:
+      rule: PathPrefix(`/`)
+      priority: 1
+      service: web
+      middlewares: [compress]
+
+  middlewares:
+    # Wide on purpose: thousands of people can share one address behind a mobile operator.
+    # The limits that matter are per account, in the gateway.
+    per-address:
+      rateLimit:
+        average: 100
+        burst: 200
+    small-bodies:
+      buffering:
+        maxRequestBodyBytes: 65536
+    # In order of preference. Brotli makes the scripts of a page a sixth smaller than gzip.
+    compress:
+      compress: { encodings: [br, zstd, gzip] }
+
+  services:
+    gateway:
+      loadBalancer:
+        servers: [{ url: "http://gateway:4000" }]
+        healthCheck: { path: /ready, port: 9090, interval: 5s, timeout: 1s }
+    auth:
+      loadBalancer:
+        servers: [{ url: "http://auth:4001" }]
+        healthCheck: { path: /ready, port: 9090, interval: 5s, timeout: 1s }
+    web:
+      loadBalancer:
+        servers: [{ url: "http://web:3000" }]
+        healthCheck: { path: /ready, port: 9090, interval: 5s, timeout: 1s }

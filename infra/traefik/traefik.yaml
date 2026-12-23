@@ -1,0 +1,43 @@
+# The only door. Every other container is reachable only from inside.
+entryPoints:
+  web:
+    address: ":8080"
+    transport:
+      respondingTimeouts:
+        readTimeout: 15s
+        idleTimeout: 90s
+    # Traefik writes the client's address itself and ignores what the client claims. Behind a
+    # CDN, list the CDN's own addresses here, and only those:
+    # forwardedHeaders:
+    #   trustedIPs: ["173.245.48.0/20", "…"]
+  ops:
+    address: ":9090"
+
+# Routes are written one by one in a file. The Docker provider would need the Docker socket,
+# and whoever holds that socket owns the machine.
+providers:
+  file:
+    filename: /etc/traefik/routes.yaml
+    watch: false
+
+ping:
+  entryPoint: ops
+metrics:
+  prometheus:
+    entryPoint: ops
+
+log:
+  format: json
+  level: INFO
+# Failures and slow answers only: during a release, one line per request would fill the disk.
+accessLog:
+  format: json
+  filters:
+    statusCodes: ["400-599"]
+    minDuration: 1s
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+  # "X_Forwarded_For" is dropped, so it cannot pass for a header that Traefik writes itself.
+  aliasHeadersStrategy: delete
