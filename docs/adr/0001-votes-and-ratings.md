@@ -17,5 +17,5 @@ their own vote at once, from their own data.
 saved, but count when the account is an hour old, so a script gains nothing by making accounts.
 
 **How we know.** `apps/rating/test/integration`: 10,000 votes sent at once, with double clicks and
-changed minds, while three instances add up. The histogram comes out exactly as recounted from
-`votes`.
+changed minds, while three loops add up side by side, each on a connection of its own, as three
+instances would. The histogram comes out exactly as recounted from `votes`.

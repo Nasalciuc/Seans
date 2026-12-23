@@ -9,8 +9,9 @@ the page is on the screen. The server that makes pages has no access to tokens a
 
 **What it costs.**
 
-- The header does not know who is logged in until a script runs. A harmless cookie,
-  `seans_session`, says that a session exists, so the button is right from the first moment. It
+- The header does not know who is logged in until a script runs, and until then it offers
+  everybody to log in. The script need not ask anyone: a harmless cookie, `seans_session`, says
+  that a session exists. Whoever was faster and is on the login page by then is sent on. The cookie
   holds a mark of the account, so a page that was left open notices when somebody else logs in.
 - A strict content policy cannot use a nonce, because a shared page would share it too. Our small
   server reads each finished page and lists the hashes of its inline scripts, but only of those
