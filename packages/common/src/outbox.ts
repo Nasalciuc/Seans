@@ -1,5 +1,6 @@
 import { and, asc, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { currentContext } from './context.js';
 import type { Database, Executor } from './db.js';
 import {
   type EventBus,
@@ -19,6 +20,8 @@ export const outbox = pgTable(
     id: uuid().primaryKey().default(sql`uuidv7()`),
     type: text().$type<EventType>().notNull(),
     data: jsonb().notNull(),
+    /** Of the request that wrote it. By the time it is sent, that one is over. */
+    traceId: text(),
     /** Not `now()`, which is when the transaction began: of two, the last to begin may end first. */
     occurredAt: timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     lockedUntil: timestamp({ withTimezone: true }),
@@ -33,7 +36,8 @@ export async function addToOutbox<T extends EventType>(
   type: T,
   data: EventData<T>,
 ): Promise<void> {
-  await tx.insert(outbox).values({ type, data: encodeEvent(type, data) });
+  const traceId = currentContext()?.requestId;
+  await tx.insert(outbox).values({ type, data: encodeEvent(type, data), traceId });
 }
 
 const BATCH = 100;
@@ -107,10 +111,11 @@ export class OutboxRelay {
 
     const published: string[] = [];
     try {
-      for (const { id, type, data, occurredAt } of leased) {
+      for (const { id, type, data, occurredAt, traceId } of leased) {
         if (this.notTaken.has(type)) continue;
         try {
-          await this.bus.publishEncoded(type, data, { id, occurredAt });
+          const options = { id, occurredAt, traceId: traceId ?? undefined };
+          await this.bus.publishEncoded(type, data, options);
           published.push(id);
         } catch (error) {
           if (!(error instanceof NoQueueError)) throw error;

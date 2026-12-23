@@ -23,9 +23,11 @@ export class Mailer implements OnApplicationShutdown {
     });
   }
 
-  async send(mail: Mail): Promise<void> {
+  /** Two copies of the same email have the same id, so a mailbox that gets both can show one. */
+  async send(id: string, mail: Mail): Promise<void> {
     await this.transport.sendMail({
       from: this.config.MAIL_FROM,
+      messageId: `<${id}@seans>`,
       ...mail,
       headers: { 'Auto-Submitted': 'auto-generated' },
     });
