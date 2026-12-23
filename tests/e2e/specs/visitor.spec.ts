@@ -1,6 +1,8 @@
 import { expect, test } from '../support';
 
 test('the programme opens with the next premiere, and the clock is running', async ({ page }) => {
+  // It must not begin during the test, whatever the hour is here.
+  await page.clock.install({ time: Date.now() - 6 * 60 * 60 * 1000 });
   await page.goto('/');
   await expect(page).toHaveURL(/\/ro$/);
   const premiere = page.getByRole('region').first();
