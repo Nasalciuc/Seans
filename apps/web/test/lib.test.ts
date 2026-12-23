@@ -74,8 +74,8 @@ describe('backoff', () => {
     expect(backoff(20, undefined, () => 1)).toBe(15_000);
     expect(backoff(3, undefined, () => 0)).toBe(0);
   });
-  it('listens to the server, give or take half', () => {
-    expect(backoff(0, 20, () => 0)).toBe(10_000);
+  it('never comes back before the server said, only later', () => {
+    expect(backoff(0, 20, () => 0)).toBe(20_000);
     expect(backoff(0, 20, () => 1)).toBe(30_000);
   });
 });

@@ -4,27 +4,42 @@ const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const page = { cookie: '' };
 vi.stubGlobal('fetch', fetchMock);
 vi.stubGlobal('document', page);
+/** Node has them too. Without, the cookies can change while an answer is on its way. */
+const { locks } = navigator;
+const browser: { locks?: typeof locks } = {};
+vi.stubGlobal('navigator', browser);
+
+const ANA = 'seans_session=ana';
+const ION = 'seans_session=ion';
 
 let session: typeof import('../src/shared/api/session');
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.resetModules();
   fetchMock.mockReset();
-  page.cookie = 'seans_session=1';
+  delete browser.locks;
+  page.cookie = ANA;
   session = await import('../src/shared/api/session');
 });
 afterEach(() => vi.useRealTimers());
 
-const token = (accessToken: string, minutes = 15) =>
-  Response.json({
-    accessToken,
-    expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
-  });
+const body = (accessToken: string, minutes = 15) => ({
+  accessToken,
+  expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+});
+const token = (accessToken: string, minutes = 15) => Response.json(body(accessToken, minutes));
+
+/** An answer that arrives when the test says so. */
+const later = () => {
+  let arrive = (_: Response) => {};
+  fetchMock.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+  return (response: Response) => arrive(response);
+};
 
 it('never asks for a token for a visitor', async () => {
   page.cookie = 'theme=dark';
   expect(await session.getToken()).toBeNull();
-  expect(session.getStatus()).toBe('visitor');
+  expect(session.getAccount()).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -39,12 +54,12 @@ it('asks once, whoever needs it, and again only when the token is about to expir
 });
 
 it('a closed session makes a visitor', async () => {
-  fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
-  page.cookie = 'seans_session=1';
-  const answer = session.getToken();
-  page.cookie = '';
-  expect(await answer).toBeNull();
-  expect(session.getStatus()).toBe('visitor');
+  fetchMock.mockImplementation(async () => {
+    page.cookie = '';
+    return new Response(null, { status: 401 });
+  });
+  expect(await session.getToken()).toBeNull();
+  expect(session.getAccount()).toBeNull();
 });
 
 it('a server that cannot answer does not', async () => {
@@ -53,8 +68,102 @@ it('a server that cannot answer does not', async () => {
   await vi.runAllTimersAsync();
   await answer;
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(session.getStatus()).toBe('member');
+  expect(session.getAccount()).toBe('ana');
 
   fetchMock.mockImplementation(async () => token('later'));
   expect(await session.getToken()).toBe('later');
+});
+
+it('does not use the token of the person who was here before', async () => {
+  fetchMock.mockImplementation(async () => token(`t${fetchMock.mock.calls.length}`));
+  expect(await session.getToken()).toBe('t1');
+  page.cookie = ION;
+  expect(await session.getToken()).toBe('t2');
+  page.cookie = '';
+  expect(await session.getToken()).toBeNull();
+});
+
+it('throws away an answer that comes after the person has left', async () => {
+  const answerToAna = later();
+  const waiting = session.getToken();
+  page.cookie = '';
+  answerToAna(token('of-ana'));
+  expect(await waiting).toBeNull();
+  page.cookie = ANA;
+  fetchMock.mockImplementation(async () => token('new'));
+  expect(await session.getToken()).toBe('new');
+});
+
+it('does not make the next person wait for the last one’s answer', async () => {
+  const answerToAna = later();
+  const ana = session.getToken();
+  page.cookie = ION;
+  fetchMock.mockImplementation(async () => token('of-ion'));
+  expect(await session.getToken()).toBe('of-ion');
+  answerToAna(token('of-ana'));
+  expect(await ana).toBeNull();
+  expect(await session.getToken()).toBe('of-ion');
+});
+
+it('drops only the token that was refused', async () => {
+  fetchMock.mockImplementation(async () => token(`t${fetchMock.mock.calls.length}`));
+  await session.getToken();
+  session.dropToken('older');
+  expect(await session.getToken()).toBe('t1');
+  session.dropToken('t1');
+  expect(await session.getToken()).toBe('t2');
+});
+
+it('logs in with the answer, and tells the page', async () => {
+  page.cookie = '';
+  const listener = vi.fn();
+  session.subscribe(listener);
+  await session.logIn(async () => {
+    page.cookie = ION;
+    return body('of-ion');
+  });
+  expect(listener).toHaveBeenCalled();
+  expect(await session.getToken()).toBe('of-ion');
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('does not say goodbye before the server has', async () => {
+  fetchMock.mockImplementation(async () => token('t1'));
+  await session.getToken();
+
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(session.logOut()).rejects.toMatchObject({ status: 503 });
+  fetchMock.mockRejectedValueOnce(new TypeError('no network'));
+  await expect(session.logOut()).rejects.toMatchObject({ status: 0 });
+  expect(await session.getToken()).toBe('t1');
+
+  fetchMock.mockImplementationOnce(async () => {
+    page.cookie = '';
+    return new Response(null, { status: 204 });
+  });
+  await session.logOut();
+  expect(await session.getToken()).toBeNull();
+});
+
+it('does not log out in the middle of a renewal, which would bring the cookies back', async () => {
+  browser.locks = locks;
+  const answerRenewal = later();
+  const waiting = session.getToken();
+  fetchMock.mockImplementation(async () => {
+    page.cookie = '';
+    return new Response(null, { status: 204 });
+  });
+  const leaving = session.logOut();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  answerRenewal(token('t1'));
+  expect(await waiting).toBe('t1');
+  await leaving;
+  expect(await session.getToken()).toBeNull();
+});
+
+it('can forget a session that only this browser still believes in', async () => {
+  session.forgetSession();
+  expect(session.getAccount()).toBeNull();
 });

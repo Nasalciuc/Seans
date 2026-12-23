@@ -6,28 +6,30 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { personalApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
-import { logout } from '@/shared/api/session';
+import { forgetSession, logOut } from '@/shared/api/session';
 import type { Me } from '@/shared/api/types';
 import { deviceName } from '@/shared/lib/device';
 import { loginLink } from '@/shared/lib/login-link';
 import { fill } from '@/shared/lib/text';
 import { formatDate } from '@/shared/lib/time';
-import { useSession } from '@/shared/lib/use-session';
+import { mine } from '@/shared/lib/use-my-film';
+import { useAccount } from '@/shared/lib/use-session';
 import { button, field } from '@/shared/ui/button';
 import { Empty } from '@/shared/ui/empty';
 import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
+import { Problem } from '@/shared/ui/problem';
 
 export function Account() {
   const { locale, t } = useI18n();
-  const session = useSession();
+  const account = useAccount();
   const me = useQuery({
-    queryKey: ['me'],
-    enabled: session === 'member',
+    queryKey: mine(account, 'me'),
+    enabled: Boolean(account),
     queryFn: () => unwrap(personalApi.GET('/api/v1/me')),
   });
 
-  if (session === 'visitor') {
+  if (account === null) {
     return (
       <Empty title={t.account.loginFirst}>
         <Link href={loginLink(locale, `/${locale}/cont`)} className={button('primary')}>
@@ -36,15 +38,7 @@ export function Account() {
       </Empty>
     );
   }
-  if (me.isError) {
-    return (
-      <Empty title={errorText(me.error, t, locale)}>
-        <button type="button" onClick={() => me.refetch()} className={button('plain')}>
-          {t.errors.retry}
-        </button>
-      </Empty>
-    );
-  }
+  if (me.isError && !me.data) return <TryAgain error={me.error} again={me.refetch} />;
   if (!me.data) return <div className="min-h-96" aria-busy="true" />;
 
   return (
@@ -54,40 +48,66 @@ export function Account() {
         <Link href={`/${locale}/lista`} className={button('quiet')}>
           {t.header.list}
         </Link>
-        <Logout />
+        <LogOut />
       </div>
-      <Name me={me.data} />
+      <Name key={me.data.id} me={me.data} />
       <Devices />
     </div>
   );
 }
 
-function Logout() {
+function TryAgain({ error, again }: { error: Error; again: () => unknown }) {
   const { locale, t } = useI18n();
+  return (
+    <Empty alert title={errorText(error, t, locale)}>
+      <button type="button" onClick={() => again()} className={button('plain')}>
+        {t.errors.retry}
+      </button>
+    </Empty>
+  );
+}
+
+/** Once the session is over: nothing personal stays in memory, and the account page is left. */
+function useLeave() {
+  const { locale } = useI18n();
   const router = useRouter();
   const queries = useQueryClient();
-  const leave = async () => {
-    await logout();
-    queries.clear();
+  return () => {
+    queries.removeQueries({ queryKey: ['mine'] });
     router.push(`/${locale}`);
   };
+}
+
+function LogOut() {
+  const { t } = useI18n();
+  const out = useMutation({ mutationFn: logOut, onSuccess: useLeave() });
   return (
-    <button type="button" onClick={leave} className={button('quiet')}>
-      {t.account.logout}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => out.mutate()}
+        disabled={out.isPending}
+        className={button('quiet')}
+      >
+        {t.account.logout}
+      </button>
+      <Problem error={out.error} />
+    </>
   );
 }
 
 function Name({ me }: { me: Me }) {
   const { locale, t } = useI18n();
   const queries = useQueryClient();
+  const account = useAccount();
   const [name, setName] = useState(me.displayName);
   const save = useMutation({
     mutationFn: (displayName: string) =>
       unwrap(personalApi.PATCH('/api/v1/me', { body: { displayName, locale } })),
-    onSuccess: (updated) => {
-      queries.setQueryData(['me'], updated);
-      setName(updated.displayName);
+    onSuccess: (updated, sent) => {
+      queries.setQueryData(mine(account, 'me'), updated);
+      // What was typed in the meantime stays.
+      setName((typed) => (typed === sent ? updated.displayName : typed));
     },
   });
   const submit = (event: FormEvent) => {
@@ -131,26 +151,28 @@ function Name({ me }: { me: Me }) {
 
 function Devices() {
   const { locale, t } = useI18n();
-  const router = useRouter();
   const queries = useQueryClient();
+  const leave = useLeave();
+  const queryKey = mine(useAccount(), 'sessions');
   const sessions = useQuery({
-    queryKey: ['sessions'],
+    queryKey,
     queryFn: () => unwrap(personalApi.GET('/api/v1/me/sessions')),
   });
   const close = useMutation({
     mutationFn: (id: string) =>
       unwrap(personalApi.DELETE('/api/v1/me/sessions/{id}', { params: { path: { id } } })),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ['sessions'] }),
+    onSuccess: () => queries.invalidateQueries({ queryKey }),
   });
   const closeAll = useMutation({
     mutationFn: () => unwrap(personalApi.DELETE('/api/v1/me/sessions')),
     onSuccess: async () => {
-      await logout();
-      queries.clear();
-      router.push(`/${locale}`);
+      // All of them are closed by now, this one too. Only the cookies are left.
+      await logOut().catch(forgetSession);
+      leave();
     },
   });
-  if (!sessions.data) return null;
+  if (sessions.isPending) return null;
+  if (!sessions.data) return <TryAgain error={sessions.error} again={sessions.refetch} />;
   return (
     <section aria-labelledby="dispozitive">
       <h2 id="dispozitive" className="mb-3 font-display text-lg font-semibold">
@@ -188,6 +210,7 @@ function Devices() {
           {t.account.closeAll}
         </button>
       )}
+      <Problem error={close.error ?? closeAll.error} />
     </section>
   );
 }

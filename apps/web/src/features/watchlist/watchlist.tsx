@@ -1,22 +1,25 @@
 'use client';
 
 import Link from 'next/link';
-import type { Film } from '@/shared/api/types';
 import { loginLink } from '@/shared/lib/login-link';
-import { useSession } from '@/shared/lib/use-session';
+import { useAccount } from '@/shared/lib/use-session';
 import { button } from '@/shared/ui/button';
 import { Empty } from '@/shared/ui/empty';
 import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
+import { Problem } from '@/shared/ui/problem';
 import { Ticket } from '@/shared/ui/ticket';
-import { useToggleWatchlist, useWatchlist } from './use-watchlist';
+import { usePendingToggles, useToggleWatchlist, useWatchlist } from './use-watchlist';
 
 export function Watchlist() {
   const { locale, t } = useI18n();
-  const session = useSession();
+  const account = useAccount();
   const list = useWatchlist();
+  const pending = usePendingToggles();
+  // Here and not in each ticket: a ticket goes away at once, and its problem would go with it.
+  const toggle = useToggleWatchlist();
 
-  if (session === 'visitor') {
+  if (account === null) {
     return (
       <Empty title={t.watchlist.loginFirst}>
         <Link href={loginLink(locale, `/${locale}/lista`)} className={button('primary')}>
@@ -25,40 +28,44 @@ export function Watchlist() {
       </Empty>
     );
   }
-  if (list.isError) return <Empty title={errorText(list.error, t, locale)} />;
-  if (!list.data) return <div className="min-h-96" aria-busy="true" />;
-  if (list.data.films.length === 0) {
+  if (list.isError && !list.data) {
     return (
-      <Empty title={t.watchlist.empty} text={t.watchlist.emptyText}>
-        <Link href={`/${locale}/filme`} className={button('primary')}>
-          {t.watchlist.browse}
-        </Link>
+      <Empty alert title={errorText(list.error, t, locale)}>
+        <button type="button" onClick={() => list.refetch()} className={button('plain')}>
+          {t.errors.retry}
+        </button>
       </Empty>
     );
   }
-  return (
-    <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4 xl:grid-cols-5">
-      {list.data.films.map((film) => (
-        <Item key={film.id} film={film} />
-      ))}
-    </ul>
-  );
-}
+  if (!account || !list.data) return <div className="min-h-96" aria-busy="true" />;
 
-function Item({ film }: { film: Film }) {
-  const { locale, t } = useI18n();
-  const toggle = useToggleWatchlist(film.id);
+  const films = list.data.films.filter((film) => pending.get(film.id) !== false);
   return (
-    <li>
-      <Ticket film={film} locale={locale} />
-      <button
-        type="button"
-        onClick={() => toggle.mutate(false)}
-        aria-label={`${t.watchlist.remove}: ${film.title}`}
-        className={button('quiet', 'text-sm')}
-      >
-        {t.watchlist.remove}
-      </button>
-    </li>
+    <div className="grid gap-6">
+      <Problem error={toggle.error} />
+      {films.length === 0 ? (
+        <Empty title={t.watchlist.empty} text={t.watchlist.emptyText}>
+          <Link href={`/${locale}/filme`} className={button('primary')}>
+            {t.watchlist.browse}
+          </Link>
+        </Empty>
+      ) : (
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4 xl:grid-cols-5">
+          {films.map((film) => (
+            <li key={film.id}>
+              <Ticket film={film} locale={locale} />
+              <button
+                type="button"
+                onClick={() => toggle.mutate({ account, filmId: film.id, add: false })}
+                aria-label={`${t.watchlist.remove}: ${film.title}`}
+                className={button('quiet', 'text-sm')}
+              >
+                {t.watchlist.remove}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

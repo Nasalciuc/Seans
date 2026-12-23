@@ -3,7 +3,8 @@
  * Without the random part, a million pages that failed together would come back together.
  */
 export function backoff(attempt: number, retryAfterSeconds?: number, random = Math.random): number {
-  if (retryAfterSeconds !== undefined) return retryAfterSeconds * 1000 * (0.5 + random());
+  // The server knows when it will have room again. Before that it would only say no once more.
+  if (retryAfterSeconds !== undefined) return retryAfterSeconds * 1000 * (1 + random() / 2);
   return Math.min(500 * 2 ** attempt, 15_000) * random();
 }
 

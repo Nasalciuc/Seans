@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { publicApi } from '@/shared/api/browser';
 import { ApiError, unwrap } from '@/shared/api/error';
-import { startSession } from '@/shared/api/session';
+import { logIn } from '@/shared/api/session';
 import { returnPath } from '@/shared/lib/login-link';
 import { fill, plural } from '@/shared/lib/text';
 import { useNow } from '@/shared/lib/use-now';
@@ -35,17 +35,21 @@ export function Login() {
       }
       return unwrap(publicApi.POST('/api/v1/auth/otp', { body: { email: address, locale } }));
     },
-    onSuccess: ({ challengeId, resendAfterSeconds }, address) =>
-      setChallenge({
-        id: challengeId,
-        email: address,
-        resendAt: Math.floor(Date.now() / 1000) + resendAfterSeconds,
-      }),
   });
+  const askForCode = (address: string) =>
+    send.mutate(address, {
+      // Here, not above: this one is forgotten after `reset`, when another address was chosen.
+      onSuccess: ({ challengeId, resendAfterSeconds }) =>
+        setChallenge({
+          id: challengeId,
+          email: address,
+          resendAt: Math.floor(Date.now() / 1000) + resendAfterSeconds,
+        }),
+    });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    send.mutate(email.trim());
+    askForCode(email.trim());
   };
 
   if (challenge) {
@@ -53,7 +57,7 @@ export function Login() {
       <Code
         key={challenge.id}
         challenge={challenge}
-        onResend={() => send.mutate(challenge.email)}
+        onResend={() => askForCode(challenge.email)}
         resendError={send.error}
         onOtherEmail={() => {
           send.reset();
@@ -84,7 +88,7 @@ export function Login() {
           aria-describedby="email-problema"
           className={field}
         />
-        <Problem id="email-problema" error={send.error} />
+        <FieldProblem id="email-problema" error={send.error} />
       </div>
       <button type="submit" disabled={send.isPending} className={button('primary', 'w-full')}>
         {t.login.send}
@@ -112,14 +116,11 @@ function Code({
   const wait = challenge.resendAt - (useNow() ?? 0);
 
   const verify = useMutation({
-    mutationFn: (value: string) =>
-      unwrap(
-        publicApi.POST('/api/v1/auth/verify', { body: { challengeId: challenge.id, code: value } }),
-      ),
-    onSuccess: ({ accessToken, expiresAt }) => {
-      startSession(accessToken, expiresAt);
-      router.replace(goTo);
+    mutationFn: (value: string) => {
+      const body = { challengeId: challenge.id, code: value };
+      return logIn(() => unwrap(publicApi.POST('/api/v1/auth/verify', { body })));
     },
+    onSuccess: () => router.replace(goTo),
     onError: () => {
       setCode('');
       input.current?.focus();
@@ -172,7 +173,7 @@ function Code({
             className="absolute inset-0 size-full opacity-0"
           />
         </div>
-        <Problem id="cod-problema" error={verify.error ?? resendError} />
+        <FieldProblem id="cod-problema" error={verify.error ?? resendError} />
       </div>
       <div className="flex flex-wrap gap-x-6">
         <button
@@ -191,7 +192,7 @@ function Code({
   );
 }
 
-function Problem({ id, error }: { id: string; error: Error | null }) {
+function FieldProblem({ id, error }: { id: string; error: Error | null }) {
   const { locale, t } = useI18n();
   return (
     <p id={id} aria-live="assertive" className="min-h-6 text-sm">

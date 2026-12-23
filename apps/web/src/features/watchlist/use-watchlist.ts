@@ -1,50 +1,72 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { personalApi } from '@/shared/api/browser';
-import { unwrap } from '@/shared/api/error';
+import { ApiError, unwrap } from '@/shared/api/error';
+import { getAccount } from '@/shared/api/session';
 import type { Film, MyFilmState } from '@/shared/api/types';
-import { myFilmKey, NOTHING_YET } from '@/shared/lib/use-my-film';
-import { useSession } from '@/shared/lib/use-session';
+import { mine, myFilmKey } from '@/shared/lib/use-my-film';
+import { useAccount } from '@/shared/lib/use-session';
 import { useI18n } from '@/shared/ui/i18n';
+
+interface Toggle {
+  account: string;
+  filmId: string;
+  add: boolean;
+}
+
+const TOGGLE = 'toggle-watchlist';
 
 export function useWatchlist() {
   const { locale } = useI18n();
-  const member = useSession() === 'member';
+  const account = useAccount();
   return useQuery({
-    queryKey: ['watchlist', locale],
-    enabled: member,
+    queryKey: mine(account, 'watchlist', locale),
+    enabled: Boolean(account),
     queryFn: () =>
       unwrap(personalApi.GET('/api/v1/me/watchlist', { params: { query: { locale } } })),
   });
 }
 
-/** Changes the list at once and puts it back if the server says no. */
-export function useToggleWatchlist(filmId: string) {
+/**
+ * Puts a film on the list or takes it off. The saved data changes only after the server has
+ * agreed. Until then the page shows what was asked for, from `usePendingToggles`, so after a
+ * refusal there is nothing to put back.
+ */
+export function useToggleWatchlist() {
   const queries = useQueryClient();
-  const params = { params: { path: { id: filmId } } };
   return useMutation({
-    mutationFn: (add: boolean) =>
-      add
+    mutationKey: [TOGGLE, useAccount()],
+    // One at a time and in order, so the last press is also the last to arrive.
+    scope: { id: TOGGLE },
+    mutationFn: ({ account, filmId, add }: Toggle) => {
+      // It may have waited behind another one, and the person may have left.
+      if (getAccount() !== account) throw new ApiError(401, 'login_required');
+      const params = { params: { path: { id: filmId } } };
+      return add
         ? unwrap(personalApi.PUT('/api/v1/me/watchlist/{id}', params))
-        : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', params)),
-    onMutate: async (add) => {
-      await queries.cancelQueries({ queryKey: myFilmKey(filmId) });
-      const before = queries.getQueryData<MyFilmState>(myFilmKey(filmId));
-      queries.setQueryData<MyFilmState>(myFilmKey(filmId), (state = NOTHING_YET) => ({
-        ...state,
-        inWatchlist: add,
-      }));
+        : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', params));
+    },
+    onSuccess: async (_, { account, filmId, add }) => {
+      const film = myFilmKey(account, filmId);
+      const lists = mine(account, 'watchlist');
+      queries.setQueryData<MyFilmState>(film, (state) => state && { ...state, inWatchlist: add });
       if (!add) {
-        queries.setQueriesData<{ films: Film[] }>({ queryKey: ['watchlist'] }, (list) =>
-          list ? { films: list.films.filter((film) => film.id !== filmId) } : list,
+        queries.setQueriesData<{ films: Film[] }>(
+          { queryKey: lists },
+          (list) => list && { films: list.films.filter(({ id }) => id !== filmId) },
         );
       }
-      return { before };
+      await Promise.all([film, lists].map((queryKey) => queries.invalidateQueries({ queryKey })));
     },
-    onError: (_error, _add, context) => {
-      queries.setQueryData(myFilmKey(filmId), context?.before);
-    },
-    onSettled: () => queries.invalidateQueries({ queryKey: ['watchlist'] }),
   });
+}
+
+/** By film: true if it is about to be on the list, false if it is about to leave it. */
+export function usePendingToggles(): Map<string, boolean> {
+  const pending = useMutationState({
+    filters: { mutationKey: [TOGGLE, useAccount()], status: 'pending' },
+    select: ({ state }) => state.variables as Toggle,
+  });
+  return new Map(pending.map(({ filmId, add }) => [filmId, add]));
 }
