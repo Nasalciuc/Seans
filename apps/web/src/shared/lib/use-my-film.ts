@@ -3,7 +3,7 @@
 import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { personalApi } from '../api/browser';
 import { unwrap } from '../api/error';
-import type { Account } from '../api/session';
+import { type Account, getAccount } from '../api/session';
 import type { MyFilmState } from '../api/types';
 import { useAccount } from './use-session';
 
@@ -29,15 +29,24 @@ export function useMyFilm(filmId: string) {
 
 /**
  * Keeps what the server has just agreed to. An answer that is still on its way may be from before
- * that, and would bring the old state back, so nobody waits for it any more.
+ * that, and would bring the old state back, so nobody waits for it any more. Of somebody who has
+ * left in the meantime, nothing is kept.
  */
-export async function keepMyFilm(
+export async function keepMine<T>(
+  queries: QueryClient,
+  account: Account,
+  what: string[],
+  change: (known: T | undefined) => T,
+): Promise<void> {
+  const queryKey = mine(account, ...what);
+  await queries.cancelQueries({ queryKey });
+  if (getAccount() === account) queries.setQueryData<T>(queryKey, change);
+}
+
+export const keepMyFilm = (
   queries: QueryClient,
   account: Account,
   filmId: string,
   change: Known,
-): Promise<void> {
-  const queryKey = myFilmKey(account, filmId);
-  await queries.cancelQueries({ queryKey });
-  queries.setQueryData<Known>(queryKey, (known) => ({ ...known, ...change }));
-}
+): Promise<void> =>
+  keepMine<Known>(queries, account, ['film', filmId], (known) => ({ ...known, ...change }));

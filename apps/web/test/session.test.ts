@@ -203,7 +203,9 @@ it('gives nothing to whoever was here before a login that went first', async () 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it('can forget a session that only this browser still believes in', async () => {
-  session.forgetSession();
+it('can forget a session that only this browser still believes in, but no other', () => {
+  session.forgetSession('ion');
+  expect(session.getAccount()).toBe('ana');
+  session.forgetSession('ana');
   expect(session.getAccount()).toBeNull();
 });

@@ -116,7 +116,9 @@ export async function logOut(account: Account): Promise<void> {
 }
 
 /** For a session that is already closed on the server: only this browser still believes in it. */
-export function forgetSession(): void {
+export function forgetSession(account: Account): void {
+  // Without locks, somebody else can be here by now.
+  if (getAccount() !== account) return;
   // biome-ignore lint/suspicious/noDocumentCookie: the other way to do it is not everywhere yet
   document.cookie = 'seans_session=; path=/; max-age=0';
   remember(null);

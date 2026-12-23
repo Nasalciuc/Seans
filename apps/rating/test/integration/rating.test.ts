@@ -124,24 +124,23 @@ describe('rating', () => {
       ]);
       const votes = app.get(VotesRepository);
       const started = Date.now();
-      // Adding up runs all the while, from several places, as it would on several instances.
       let voting = true;
+      const lanes = Array.from({ length: 100 }, async (_, lane) => {
+        for (let i = lane; voting && i < clicks.length; i += 100) {
+          const click = clicks[i];
+          if (click) await rating.putVote({ filmId, value: click.value }, click.who);
+        }
+      });
+      // Adding up runs all the while, from several places, as it would on several instances.
       const adders = [1, 2, 3].map(async () => {
         while (voting) await votes.addUp();
       });
-      try {
-        await Promise.all(
-          Array.from({ length: 100 }, async (_, lane) => {
-            for (let i = lane; i < clicks.length; i += 100) {
-              const click = clicks[i];
-              if (click) await rating.putVote({ filmId, value: click.value }, click.who);
-            }
-          }),
-        );
-      } finally {
+      // The first failure stops everybody, and none is left at work behind the next test.
+      const allVoted = Promise.all(lanes).finally(() => {
         voting = false;
-        await Promise.all(adders);
-      }
+      });
+      const ends = await Promise.allSettled([allVoted, ...lanes, ...adders]);
+      expect(ends.filter(({ status }) => status === 'rejected')).toEqual([]);
       const { rows } = await sql.query(
         'SELECT value, count(*)::int AS n FROM votes WHERE film_id = $1 GROUP BY value',
         [filmId],
@@ -200,11 +199,11 @@ describe('rating', () => {
       await rating.putVote({ filmId, value: 9 }, newcomer);
       expect((await rating.getMyFilmState({ filmId }, newcomer)).vote).toBe(9);
       await app.get(VotesRepository).addUp();
-      expect((await statsOf(filmId))?.votes).toBe(0);
       await eventually(
         async () => expect(await statsOf(filmId)).toMatchObject({ votes: 1, average: 9 }),
         6000,
       );
+      expect(Date.now()).toBeGreaterThanOrEqual(born + HOUR_MS);
     }, 10_000);
 
     it('tells the catalogue, but not at every vote', async () => {
@@ -216,11 +215,11 @@ describe('rating', () => {
         await rating.putVote({ filmId, value: 10 }, person());
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
-      expect(heard()).toHaveLength(1);
       await eventually(async () => expect(heard().at(-1)?.data.votes).toBe(6), 8000);
-      const [first, last] = heard().map(({ data }) => data);
-      expect(heard()).toHaveLength(2);
-      expect(last?.version).toBeGreaterThan(first?.version ?? 0);
+      const [first, next] = heard().map(({ occurredAt }) => Date.parse(occurredAt));
+      expect(Number(next) - Number(first)).toBeGreaterThan(4900);
+      const [before, last] = [heard()[0]?.data, heard().at(-1)?.data];
+      expect(last?.version).toBeGreaterThan(before?.version ?? 0);
       expect(last?.average).toBe(10);
       expect(last?.weighted).toBeCloseTo((6 * 10 + 65) / 16, 10);
     }, 15_000);
@@ -262,13 +261,17 @@ describe('rating', () => {
     it('opens when the film comes out, not before', async () => {
       const filmId = crypto.randomUUID();
       const ana = person();
-      releases.set(filmId, { releaseAt: new Date(Date.now() + 1500) });
+      releases.set(filmId, { releaseAt: days().tomorrow });
       const early = { code: 'FAILED_PRECONDITION', reason: 'film_not_released' };
       const body = 'Am văzut doar trailerul, dar tot am o părere.';
       await expect(rating.putVote({ filmId, value: 10 }, ana)).rejects.toMatchObject(early);
       await expect(rating.putReview({ filmId, body }, ana)).rejects.toMatchObject(early);
       await expect(rating.addToWatchlist({ filmId }, ana)).resolves.toBeDefined();
+
+      const soon = new Date(Date.now() + 1000);
+      await announce(filmId, soon, 2);
       await eventually(() => rating.putVote({ filmId, value: 10 }, ana));
+      expect(Date.now()).toBeGreaterThanOrEqual(soon.getTime());
     });
 
     it('follows a release that is put off, whatever order the news comes in', async () => {

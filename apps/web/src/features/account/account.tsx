@@ -12,7 +12,7 @@ import { deviceName } from '@/shared/lib/device';
 import { loginLink } from '@/shared/lib/login-link';
 import { fill } from '@/shared/lib/text';
 import { formatDate } from '@/shared/lib/time';
-import { mine } from '@/shared/lib/use-my-film';
+import { keepMine, mine } from '@/shared/lib/use-my-film';
 import { useAccount } from '@/shared/lib/use-session';
 import { button, field } from '@/shared/ui/button';
 import { Empty } from '@/shared/ui/empty';
@@ -38,19 +38,24 @@ export function Account() {
       </Empty>
     );
   }
-  if (me.isError && !me.data) return <TryAgain error={me.error} again={me.refetch} />;
-  if (!me.data) return <div className="min-h-96" aria-busy="true" />;
+  if (account === undefined) return <div className="min-h-96" aria-busy="true" />;
 
+  // Each part asks for its own, so that one can always leave, whatever does not answer.
   return (
     <div className="grid max-w-2xl gap-12">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <p>{fill(t.account.signedInAs, { email: me.data.email })}</p>
+        <p className="min-h-lh basis-full">
+          {me.data && fill(t.account.signedInAs, { email: me.data.email })}
+        </p>
         <Link href={`/${locale}/lista`} className={button('quiet')}>
           {t.header.list}
         </Link>
         <LogOut />
       </div>
-      <Name key={me.data.id} me={me.data} />
+      {me.data && <Name key={me.data.id} me={me.data} />}
+      {me.isError && !me.data && <TryAgain error={me.error} again={me.refetch} />}
+      {/* As tall as the form, so that nothing moves when it comes. */}
+      {me.isPending && <div className="min-h-52.5 sm:min-h-37.5" aria-busy="true" />}
       <Devices />
     </div>
   );
@@ -101,17 +106,16 @@ function Name({ me }: { me: Me }) {
   const { locale, t } = useI18n();
   const queries = useQueryClient();
   const account = useAccount();
-  const queryKey = mine(account, 'me');
-  const [name, setName] = useState(me.displayName);
+  /** Null until something is typed. Until then the field follows the server. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const name = typed ?? me.displayName;
   const save = useMutation({
     mutationFn: (displayName: string) =>
       unwrap(personalApi(account).PATCH('/api/v1/me', { body: { displayName, locale } })),
     onSuccess: async (updated, sent) => {
-      // An answer still on its way may be from before the change.
-      await queries.cancelQueries({ queryKey });
-      queries.setQueryData(queryKey, updated);
+      await keepMine<Me>(queries, account, ['me'], () => updated);
       // What was typed in the meantime stays.
-      setName((typed) => (typed === sent ? updated.displayName : typed));
+      setTyped((latest) => (latest === sent ? null : latest));
     },
   });
   const submit = (event: FormEvent) => {
@@ -132,7 +136,7 @@ function Name({ me }: { me: Me }) {
           value={name}
           maxLength={40}
           autoComplete="nickname"
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => setTyped(event.target.value)}
           aria-invalid={save.isError}
           aria-describedby="nume-ajutor nume-stare"
           className={`${field} flex-[1_1_16rem]`}
@@ -174,7 +178,7 @@ function Devices() {
       await unwrap(api.DELETE('/api/v1/me/sessions'));
       // All of them are closed by now, this one too. Only the cookies are left. Not in `onSuccess`:
       // by then the page can be somebody else's, and so would be the account.
-      await logOut(account).catch(forgetSession);
+      await logOut(account).catch(() => forgetSession(account));
     },
     onSuccess: leave,
   });
@@ -204,7 +208,10 @@ function Devices() {
             {!session.isCurrent && (
               <button
                 type="button"
-                onClick={() => close.mutate(session.id)}
+                onClick={() => {
+                  closeAll.reset();
+                  close.mutate(session.id);
+                }}
                 disabled={isClosing}
                 className={button('quiet')}
               >
@@ -217,7 +224,10 @@ function Devices() {
       {sessions.data.sessions.length > 1 && (
         <button
           type="button"
-          onClick={() => closeAll.mutate()}
+          onClick={() => {
+            close.reset();
+            closeAll.mutate();
+          }}
           disabled={isClosing}
           className={button('quiet', 'mt-2')}
         >
