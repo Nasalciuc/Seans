@@ -10,7 +10,6 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:",
-    "yaml": "^2.8.0"
+    "vitest": "catalog:"
   }
 }

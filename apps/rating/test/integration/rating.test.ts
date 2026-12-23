@@ -7,6 +7,7 @@ import { createService } from '@seans/common/service';
 import {
   createTestBroker,
   createTestDatabase,
+  deliver,
   eventually,
   type FakeHandlers,
   freePort,
@@ -288,35 +289,45 @@ describe('rating', () => {
     it('follows a release that is put off, whatever order the news comes in', async () => {
       const filmId = crypto.randomUUID();
       const ana = person();
-      const soon = new Date(Date.now() + 1000);
+      const lastHour = new Date(Date.now() - HOUR_MS);
       const tomorrow = new Date(Date.now() + 24 * HOUR_MS);
-      releases.set(filmId, soon);
-      await rating.addToWatchlist({ filmId }, ana);
+      releases.set(filmId, lastHour);
+      await rating.putVote({ filmId, value: 10 }, ana);
 
-      const announce = (releaseAt: Date, secondsAgo: number) =>
-        bus.publish(
-          'catalog.film.published',
-          { filmId, slug: 'film', releaseAt },
-          { occurredAt: new Date(Date.now() - secondsAgo * 1000).toISOString() },
-        );
+      const announce = (releaseAt: Date, secondsAgo: number) => {
+        const occurredAt = new Date(Date.now() - secondsAgo * 1000).toISOString();
+        const film = { filmId, slug: 'film', releaseAt };
+        return deliver(bus, 'catalog.film.published', film, { occurredAt });
+      };
       await announce(tomorrow, 5);
-      await announce(soon, 60);
-      await eventually(async () => expect(await savedRelease(filmId)).toEqual(tomorrow));
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      await expect(rating.putVote({ filmId, value: 10 }, ana)).rejects.toMatchObject({
+      await announce(lastHour, 60);
+      await expect(rating.putVote({ filmId, value: 9 }, ana)).rejects.toMatchObject({
         reason: 'film_not_released',
         details: { releaseAt: tomorrow.toISOString() },
+      });
+    });
+
+    it('hears it from the table when another instance was the one to be told', async () => {
+      const filmId = crypto.randomUUID();
+      await rating.putVote({ filmId, value: 10 }, person());
+      await sql.query(`UPDATE films SET release_at = now() + interval '1 day' WHERE film_id = $1`, [
+        filmId,
+      ]);
+      await expect(rating.putVote({ filmId, value: 10 }, person())).rejects.toMatchObject({
+        reason: 'film_not_released',
       });
     });
 
     it('keeps the later of two announcements made in the same millisecond', async () => {
       const filmId = crypto.randomUUID();
       const [first, second] = [1, 2].map((days) => new Date(Date.now() + days * 24 * HOUR_MS));
-      const announce = (releaseAt: Date | undefined, occurredAt: string) =>
-        bus.publish('catalog.film.published', { filmId, slug: 'film', releaseAt }, { occurredAt });
+      const announce = (releaseAt: Date | undefined, occurredAt: string) => {
+        const film = { filmId, slug: 'film', releaseAt };
+        return deliver(bus, 'catalog.film.published', film, { occurredAt });
+      };
       await announce(first, '2026-12-18T18:00:00.000100Z');
       await announce(second, '2026-12-18T18:00:00.000200Z');
-      await eventually(async () => expect(await savedRelease(filmId)).toEqual(second));
+      expect(await savedRelease(filmId)).toEqual(second);
     });
 
     it.each([
@@ -328,8 +339,7 @@ describe('rating', () => {
       const { getFilmsByIds } = catalog;
       onTestFinished(() => void Object.assign(catalog, { getFilmsByIds }));
       catalog.getFilmsByIds = async () => {
-        await bus.publish('catalog.film.published', { filmId, slug: 'film', releaseAt });
-        await eventually(async () => expect(await savedRelease(filmId)).toEqual(releaseAt));
+        await deliver(bus, 'catalog.film.published', { filmId, slug: 'film', releaseAt });
         return { films: out.map((releasedAt) => ({ ...film(filmId), releaseAt: releasedAt })) };
       };
       await expect(rating.putVote({ filmId, value: 10 }, person())).rejects.toMatchObject({
