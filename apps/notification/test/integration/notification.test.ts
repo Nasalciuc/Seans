@@ -168,12 +168,12 @@ describe('notification', () => {
 
     await eventually(async () => expect(await finished('ok')).toBe(ok + 1), 10_000);
     expect(await inboxOf(email)).toHaveLength(1);
-  }, 15_000);
+  });
 
   it.each([
     ['once', 1],
     ['every time', 9],
-  ])('does not send again what it has sent, if writing that down fails %s', async (_, times) => {
+  ])('sends an email once even if writing down that it left fails %s', async (_, times) => {
     await db.query(`
       CREATE SEQUENCE tries;
       CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -202,7 +202,7 @@ describe('notification', () => {
     const mailer = new Mailer({ SMTP_URL: `smtp://127.0.0.1:${port}` } as Config);
     const mail = { to: newEmail(), subject: 'Cod', text: '048215', html: '048215' };
     await expect(mailer.send('1', mail)).rejects.toThrow('Greeting never received');
-  }, 8000);
+  });
 
   it('does not send a code that has already expired', async () => {
     const email = newEmail();
