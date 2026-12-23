@@ -147,7 +147,9 @@ async function askForToken(account: string): Promise<Answer> {
 
   const response = await ask('POST');
   if (response?.status === 401) {
-    remember(null);
+    // The session is over. Without locks, the next person can already be here: theirs is not.
+    const here = getAccount();
+    if (here === null || here === account) remember(null);
     return { token: null };
   }
   if (!response?.ok) {

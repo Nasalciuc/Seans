@@ -66,6 +66,19 @@ it('a closed session makes a visitor', async () => {
   expect(session.getAccount()).toBeNull();
 });
 
+it('a closed session takes nothing from the next person', async () => {
+  const answerToAna = later();
+  const ana = forAna();
+  await requestHasLeft();
+  // In another tab, of a browser without locks. What this one forgets, all of them do.
+  page.cookie = ION;
+  const forgotten = vi.fn();
+  session.subscribe(forgotten);
+  answerToAna(new Response(null, { status: 401 }));
+  expect(await ana).toBeNull();
+  expect(forgotten).not.toHaveBeenCalled();
+});
+
 it('a server that cannot answer does not', async () => {
   fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
   const answer = expect(forAna()).rejects.toThrow('cannot be renewed now');
