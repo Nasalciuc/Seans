@@ -69,15 +69,17 @@ describe('access tokens', () => {
 
 describe('refresh tokens', () => {
   const secret = 'a'.repeat(48);
-  const tokens = new RefreshTokens(secret, 3600);
+  const tokens = new RefreshTokens(secret);
+  const session = { ...subject, generation: 7, expiresAt: NOW + 3600 };
 
-  it('round-trips the generation', () => {
-    const { token } = tokens.sign({ ...subject, generation: 7 }, NOW);
-    expect(tokens.verify(token, NOW + 1)).toMatchObject({ ...subject, generation: 7 });
+  it('round-trips the claims, until the moment it was given', () => {
+    const { token } = tokens.sign(session, NOW);
+    expect(tokens.verify(token, NOW + 3599)).toEqual({ ...session, issuedAt: NOW });
+    expect(tokens.verify(token, NOW + 3600)).toBeNull();
   });
 
   it('rejects an older generation passed off as a newer one', () => {
-    const { token } = tokens.sign({ ...subject, generation: 7 }, NOW);
+    const { token } = tokens.sign(session, NOW);
     expect(
       tokens.verify(
         tamper(token, (p) => p.replace('|7|', '|8|')),
@@ -87,19 +89,19 @@ describe('refresh tokens', () => {
   });
 
   it('keeps old tokens valid after the secret is rotated', () => {
-    const { token } = tokens.sign({ ...subject, generation: 0 }, NOW);
-    const rotated = new RefreshTokens(`${'b'.repeat(48)}\n${secret}`, 3600);
+    const { token } = tokens.sign(session, NOW);
+    const rotated = new RefreshTokens(`${'b'.repeat(48)}\n${secret}`);
     expect(rotated.verify(token, NOW)).not.toBeNull();
-    expect(new RefreshTokens('b'.repeat(48), 3600).verify(token, NOW)).toBeNull();
+    expect(new RefreshTokens('b'.repeat(48)).verify(token, NOW)).toBeNull();
   });
 
   it('is not accepted as an access token', () => {
     const keys = createTestKeys();
-    const { token } = tokens.sign({ ...subject, generation: 0 }, NOW);
+    const { token } = tokens.sign(session, NOW);
     expect(new AccessTokenVerifier(keys.publicKey).verify(token, NOW)).toBeNull();
   });
 
   it('refuses a weak secret', () => {
-    expect(() => new RefreshTokens('short', 3600)).toThrow(/32/);
+    expect(() => new RefreshTokens('short')).toThrow(/32/);
   });
 });

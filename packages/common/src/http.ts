@@ -64,8 +64,8 @@ export class HttpErrorFilter implements ExceptionFilter {
 }
 
 /**
- * @param trustedProxies who may tell us the client's address through `X-Forwarded-For`.
- *   Trusting everyone would let any client pick the address its rate limit is counted on.
+ * @param trustedProxies who may tell us the visitor's address, in `X-Real-Ip`. Trusting everyone
+ *   would let any client pick the address its rate limit is counted on.
  */
 export function createFastifyAdapter(trustedProxies: string[]): FastifyAdapter {
   return new FastifyAdapter({
@@ -83,6 +83,11 @@ export async function configureHttp(app: NestFastifyApplication, logger: Logger)
   const fastify = app.getHttpAdapter().getInstance();
 
   fastify.addHook('onRequest', (request: FastifyRequest, reply: FastifyReply, done: () => void) => {
+    // Traefik already knows who the visitor is. The list that Fastify looks into has one more
+    // address for every proxy in front of Traefik, and we do not know those.
+    const visitor = request.raw.headers['x-real-ip'];
+    if (visitor) request.raw.headers['x-forwarded-for'] = visitor;
+
     const requestId = requestIdFrom(request.headers['x-request-id']);
     reply.header('x-request-id', requestId);
     // Nothing is cached unless a route says it is the same for everyone.
@@ -92,8 +97,9 @@ export async function configureHttp(app: NestFastifyApplication, logger: Logger)
 
   fastify.addHook('onResponse', async (request: FastifyRequest, reply: FastifyReply) => {
     const route = request.routeOptions.url ?? 'unknown';
-    const labels = { route, method: request.method, code: String(reply.statusCode) };
-    httpDuration.observe(labels, reply.elapsedTime / 1000);
-    logger.debug({ ...labels, ms: Math.round(reply.elapsedTime) }, 'request');
+    const { method } = request;
+    const status = reply.statusCode;
+    httpDuration.observe({ route, method, code: String(status) }, reply.elapsedTime / 1000);
+    logger.debug({ route, method, status, ms: Math.round(reply.elapsedTime) }, 'request');
   });
 }

@@ -1,4 +1,4 @@
-import { asc, inArray, lt, sql } from 'drizzle-orm';
+import { asc, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { Database, Executor } from './db.js';
 import { type EventBus, type EventData, type EventType, encodeEvent } from './events.js';
@@ -13,7 +13,8 @@ export const outbox = pgTable(
     id: uuid().primaryKey().default(sql`uuidv7()`),
     type: text().$type<EventType>().notNull(),
     data: jsonb().notNull(),
-    occurredAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Not `now()`, which is when the transaction began: of two, the last to begin may end first. */
+    occurredAt: timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     lockedUntil: timestamp({ withTimezone: true }),
     publishedAt: timestamp({ withTimezone: true }),
   },
@@ -64,6 +65,7 @@ export class OutboxRelay {
   }
 
   async publishBatch(): Promise<number> {
+    await this.measure();
     const leased = await this.db
       .update(outbox)
       .set({ lockedUntil: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
@@ -84,7 +86,6 @@ export class OutboxRelay {
       .returning();
 
     leased.sort((a, b) => (a.id < b.id ? -1 : 1));
-    outboxOldest.set(leased[0] ? (Date.now() - leased[0].occurredAt.getTime()) / 1000 : 0);
 
     const published: string[] = [];
     try {
@@ -104,6 +105,17 @@ export class OutboxRelay {
       }
     }
     return leased.length;
+  }
+
+  /** Leased or not: an event that could not be published is still waiting. */
+  private async measure(): Promise<void> {
+    const [oldest] = await this.db
+      .select({ occurredAt: outbox.occurredAt })
+      .from(outbox)
+      .where(isNull(outbox.publishedAt))
+      .orderBy(asc(outbox.id))
+      .limit(1);
+    outboxOldest.set(oldest ? (Date.now() - oldest.occurredAt.getTime()) / 1000 : 0);
   }
 
   /** Published events are kept for two weeks, in case a consumer has to be fed again. */

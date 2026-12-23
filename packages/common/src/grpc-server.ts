@@ -12,7 +12,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { GrpcMethod } from '@nestjs/microservices';
-import { Observable, tap, throwError } from 'rxjs';
+import { finalize, Observable, tap, throwError } from 'rxjs';
 import { requestIdFrom, runInContext } from './context.js';
 import { DomainError } from './errors.js';
 import { type GrpcService, requestIdOf, toGrpcStatus } from './grpc.js';
@@ -38,6 +38,8 @@ class GrpcCallInterceptor implements NestInterceptor {
     const metadata = context.switchToRpc().getContext<Metadata>();
     const requestId = requestIdFrom(requestIdOf(metadata));
     const stop = grpcServerDuration.startTimer({ method: context.getHandler().name });
+    // What it stays if the caller gives up: then neither an answer nor an error comes through.
+    let code = 'CANCELLED';
 
     return new Observable((subscriber) =>
       runInContext({ requestId }, () =>
@@ -45,10 +47,14 @@ class GrpcCallInterceptor implements NestInterceptor {
           .handle()
           .pipe(
             tap({
-              next: () => stop({ code: 'OK' }),
-              error: (error) =>
-                stop({ code: error instanceof DomainError ? error.code : 'INTERNAL' }),
+              next: () => {
+                code = 'OK';
+              },
+              error: (error) => {
+                code = error instanceof DomainError ? error.code : 'INTERNAL';
+              },
             }),
+            finalize(() => stop({ code })),
           )
           .subscribe(subscriber),
       ),
