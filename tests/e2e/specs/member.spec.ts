@@ -10,6 +10,10 @@ import {
   watch,
 } from '../support';
 
+/** Votes that this browser has not brought to the server yet. */
+const votesWaiting = (page: Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('seans.vote')));
+
 test('a vote given before logging in is kept, saved and shown in the rating', async ({ page }) => {
   await page.goto('/ro/film/coffee-run');
   const votes = page.getByText(/^\d+ de voturi$/);
@@ -74,9 +78,7 @@ test('a vote in one tab shows in the other, and the later one stays', async ({ p
   await expect(seat(page, 9)).toBeChecked();
 
   // Either tab may have sent it. Once nothing is waiting, what we see comes from the server.
-  const waiting = () =>
-    page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('seans.vote')));
-  await expect.poll(waiting).toEqual([]);
+  await expect.poll(() => votesWaiting(page)).toEqual([]);
   for (const tab of [page, other]) {
     await tab.reload();
     await expect(seat(tab, 9)).toBeChecked();
@@ -90,15 +92,13 @@ test('an answer from before the vote does not bring the old one back', async ({ 
   await expect(seat).not.toBeChecked();
 
   // The first answer about this person and this film stays on the road until the vote is saved.
-  let letItArrive = () => {};
-  const road = new Promise<void>((resolve) => {
-    letItArrive = resolve;
-  });
+  const [answered, road] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   await page.route(
     '**/api/v1/me/films/*',
     async (route) => {
       const response = await route.fetch();
-      await road;
+      answered.resolve();
+      await road.promise;
       await route.fulfill({ response });
     },
     { times: 1 },
@@ -106,10 +106,10 @@ test('an answer from before the vote does not bring the old one back', async ({ 
   const asked = page.waitForRequest(/\/me\/films\//);
   await page.reload();
   const late = (await asked).response();
-  const saved = page.waitForResponse((r) => r.url().endsWith('/vote') && r.status() === 200);
+  await answered.promise;
   await seat.click();
-  await saved;
-  letItArrive();
+  await expect.poll(() => votesWaiting(page)).toEqual([]);
+  road.resolve();
   await (await late)?.finished();
   await expect(seat).toBeChecked();
   await page.reload();
@@ -315,6 +315,7 @@ test('another code is asked for once, however fast the button is pressed', async
 });
 
 test('a wrong code says how many tries are left', async ({ page, problems }) => {
+  await page.clock.install();
   await page.goto('/ro/intra');
   await page.getByLabel('Adresa de email').fill('fara-domeniu@');
   await page.getByRole('button', { name: 'Trimite codul' }).click();
@@ -326,5 +327,13 @@ test('a wrong code says how many tries are left', async ({ page, problems }) => 
   const wrong = (await codeFrom(email)) === '000000' ? '111111' : '000000';
   await page.getByLabel('Codul din email').fill(wrong);
   await expect(page.getByText('Mai ai 4 încercări.')).toBeVisible();
+  await expect(page.getByLabel('Codul din email')).toBeFocused();
+
+  // Whoever then asks for another code hears about that. Only the page believes a minute is over.
+  await page.clock.fastForward('01:05');
+  await page.getByRole('button', { name: 'Trimite alt cod' }).click();
+  await expect(page.getByText('Ți-am trimis deja un cod.')).toBeVisible();
+  await expect(page.getByText('Mai ai 4 încercări.')).toBeHidden();
+  await expectProblem(problems, /status of 429 .*\/auth\/otp$/);
   await expectProblem(problems, /status of 400 .*\/auth\/verify$/);
 });
