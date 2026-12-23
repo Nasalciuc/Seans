@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 
 const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const page = { cookie: '' };
@@ -23,11 +23,13 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-const body = (accessToken: string, minutes = 15) => ({
+/** The server says whose it is: if a test does not, of whoever is in the cookie. */
+const body = (accessToken: string, account = page.cookie.split('=')[1] ?? '') => ({
   accessToken,
-  expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+  expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+  account,
 });
-const token = (accessToken: string, minutes = 15) => Response.json(body(accessToken, minutes));
+const token = (...issued: Parameters<typeof body>) => Response.json(body(...issued));
 
 /** An answer that arrives when the test says so. */
 const later = () => {
@@ -66,17 +68,67 @@ it('a closed session makes a visitor', async () => {
   expect(session.getAccount()).toBeNull();
 });
 
-it('a closed session takes nothing from the next person', async () => {
+/** Two tabs of one browser, without locks: what one of them learns, the other one hears. */
+async function openTwoTabs() {
+  const channels = new Set<EventTarget>();
+  class Channel extends EventTarget {
+    constructor() {
+      super();
+      channels.add(this);
+    }
+    postMessage(data: unknown) {
+      for (const other of channels) {
+        if (other !== this) other.dispatchEvent(Object.assign(new Event('message'), { data }));
+      }
+    }
+  }
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { BroadcastChannel: Channel }));
+  vi.stubGlobal('BroadcastChannel', Channel);
+  onTestFinished(() => {
+    vi.stubGlobal('window', undefined);
+    vi.stubGlobal('BroadcastChannel', undefined);
+  });
+  const tabs: (typeof session)[] = [];
+  for (let i = 0; i < 2; i++) {
+    vi.resetModules();
+    tabs.push(await import('../src/shared/api/session'));
+  }
+  return tabs as [typeof session, typeof session];
+}
+
+it('a closed session takes nothing from the next person, and the page hears of them', async () => {
+  const [here, there] = await openTwoTabs();
   const answerToAna = later();
-  const ana = forAna();
+  const ana = here.getToken('ana');
   await requestHasLeft();
-  // In another tab, of a browser without locks. What this one forgets, all of them do.
-  page.cookie = ION;
-  const forgotten = vi.fn();
-  session.subscribe(forgotten);
+  await there.logIn(async () => {
+    page.cookie = ION;
+    return body('of-ion');
+  });
+  const heard = vi.fn();
+  here.subscribe(heard);
   answerToAna(new Response(null, { status: 401 }));
   expect(await ana).toBeNull();
-  expect(forgotten).not.toHaveBeenCalled();
+  expect(heard).toHaveBeenCalled();
+  for (const tab of [here, there]) expect(await tab.getToken('ion')).toBe('of-ion');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a login for the account it belongs to, when two tabs log in at once', async () => {
+  const [here, there] = await openTwoTabs();
+  page.cookie = '';
+  let enterCode = (_: ReturnType<typeof body>) => {};
+  const slow = here.logIn(() => new Promise((resolve) => (enterCode = resolve)));
+  await there.logIn(async () => {
+    page.cookie = ION;
+    return body('of-ion');
+  });
+  // The cookies of Ana came first, and were replaced. Her answer is read only now.
+  enterCode(body('of-ana', 'ana'));
+  await slow;
+  fetchMock.mockImplementation(async () => token('again-of-ion'));
+  expect(await here.getToken('ion')).toBe('again-of-ion');
+  expect(await here.getToken('ana')).toBeNull();
 });
 
 it('a server that cannot answer does not', async () => {
@@ -106,7 +158,7 @@ it('throws away an answer that comes after the person has left', async () => {
   const waiting = forAna();
   await requestHasLeft();
   page.cookie = '';
-  answerToAna(token('of-ana'));
+  answerToAna(token('of-ana', 'ana'));
   expect(await waiting).toBeNull();
   page.cookie = ANA;
   fetchMock.mockImplementation(async () => token('new'));
@@ -120,7 +172,7 @@ it('does not give the next person the answer meant for the last one', async () =
   page.cookie = ION;
   fetchMock.mockImplementation(async () => token('of-ion'));
   const ion = forIon();
-  answerToAna(token('of-ana'));
+  answerToAna(token('of-ana', 'ana'));
   expect(await ana).toBeNull();
   expect(await ion).toBe('of-ion');
   expect(await forIon()).toBe('of-ion');

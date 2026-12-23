@@ -20,6 +20,13 @@ interface Token {
   account: string;
 }
 
+/** What the server answers to a login and to a renewal. It says itself whose the token is. */
+export interface Issued {
+  accessToken: string;
+  expiresAt: string;
+  account: string;
+}
+
 const REFRESH_URL = '/auth/refresh';
 const MAX_ATTEMPTS = 3;
 /** Whoever changes the session makes the others wait, in every tab. */
@@ -56,6 +63,15 @@ function remember(next: Token | null): void {
   notify();
 }
 
+const keep = ({ accessToken, expiresAt, account }: Issued): void =>
+  remember({ value: accessToken, expiresAt: Date.parse(expiresAt), account });
+
+/** A page still shows somebody who is not here any more. Now it looks again at who is. */
+function notHere(): null {
+  notify();
+  return null;
+}
+
 export const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
@@ -74,7 +90,8 @@ const isUsable = (candidate: Token | null, account: string): candidate is Token 
  * server cannot renew it now: that person must not be taken for a visitor.
  */
 export async function getToken(account: Account): Promise<string | null> {
-  if (!account || account !== getAccount()) return null;
+  if (!account) return null;
+  if (account !== getAccount()) return notHere();
   if (isUsable(token, account)) return token.value;
   if (renewing?.account !== account) {
     const result = renew(account).finally(() => {
@@ -94,14 +111,8 @@ export function dropToken(refused: string): void {
  * `verify` trades a code for a token, and the answer replaces the cookies. A renewal or a logout
  * that is on its way ends first: afterwards it would bring the old cookies back.
  */
-export async function logIn(
-  verify: () => Promise<{ accessToken: string; expiresAt: string }>,
-): Promise<void> {
-  await alone(SESSION, async () => {
-    const { accessToken, expiresAt } = await verify();
-    const account = getAccount() ?? '';
-    remember({ value: accessToken, expiresAt: Date.parse(expiresAt), account });
-  });
+export async function logIn(verify: () => Promise<Issued>): Promise<void> {
+  await alone(SESSION, async () => keep(await verify()));
 }
 
 /** Throws if the server did not close the session. Then the person is still logged in. */
@@ -142,25 +153,23 @@ type Answer = { token: string | null } | { retryAfterSeconds: number | undefined
 async function askForToken(account: string): Promise<Answer> {
   // While this waited for its turn, the person may have left, and somebody else may be here with
   // a token of their own. Or another tab has already done it.
-  if (getAccount() !== account) return { token: null };
+  if (getAccount() !== account) return { token: notHere() };
   if (isUsable(token, account)) return { token: token.value };
 
   const response = await ask('POST');
   if (response?.status === 401) {
     // The session is over. Without locks, the next person can already be here: theirs is not.
     const here = getAccount();
-    if (here === null || here === account) remember(null);
+    if (here !== null && here !== account) return { token: notHere() };
+    remember(null);
     return { token: null };
   }
   if (!response?.ok) {
     return { retryAfterSeconds: Number(response?.headers.get('retry-after')) || undefined };
   }
-  const { accessToken, expiresAt } = (await response.json()) as {
-    accessToken: string;
-    expiresAt: string;
-  };
+  const issued = (await response.json()) as Issued;
   // Without locks, someone can log out or in meanwhile in another tab. This is not for them.
-  if (getAccount() !== account) return { token: null };
-  remember({ value: accessToken, expiresAt: Date.parse(expiresAt), account });
-  return { token: accessToken };
+  if (issued.account !== account || getAccount() !== account) return { token: notHere() };
+  keep(issued);
+  return { token: issued.accessToken };
 }
