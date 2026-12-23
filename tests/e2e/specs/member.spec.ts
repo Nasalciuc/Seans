@@ -126,7 +126,7 @@ test('an answer from before the vote does not bring the old one back', async ({ 
   await expect(seat).toBeChecked();
 });
 
-test('a review is written, shown as text, changed and deleted', async ({ page }) => {
+test('a review is written, shown as text, changed and deleted', async ({ page, problems }) => {
   await page.goto('/ro/intra?dupa=/ro/film/wing-it');
   await login(page);
   // Another try finds the review of the one before it, which failed.
@@ -164,9 +164,12 @@ test('a review is written, shown as text, changed and deleted', async ({ page })
   await page.reload();
   await page.getByRole('button', { name: 'Schimbă recenzia' }).click();
   await expect(page.getByLabel('Recenzia ta')).toHaveValue(changed);
+  // What the server has agreed to is shown even if it cannot be read again.
+  await page.route('**/api/v1/me/films/*', (route) => route.fulfill({ status: 503 }));
   await page.getByRole('button', { name: 'Șterge recenzia' }).click();
   await expect(page.getByRole('button', { name: 'Scrie o recenzie' })).toBeVisible();
   await expect(listed(mark)).toHaveCount(0);
+  await expectProblem(problems, /status of 503 .*\/me\/films\/[\w-]+$/);
 });
 test.describe.configure({ timeout: 75_000 });
 
@@ -299,8 +302,21 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
   await login(page, email);
   await expect(page.getByText(`Intri cu ${email}`)).toBeVisible();
 
-  await page.getByLabel('Numele tău').fill('Ștefan Țurcanu');
-  await page.getByRole('button', { name: 'Salvează numele' }).click();
+  // Whoever is logged in has nothing to do on the login page.
+  await page.goto('/ro/intra');
+  await expect(page).toHaveURL(/\/ro\/cont$/);
+
+  const name = page.getByLabel('Numele tău');
+  const save = page.getByRole('button', { name: 'Salvează numele' });
+  await page.route('**/api/v1/me', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await name.fill('Ștefan');
+  await save.click();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expectProblem(problems, /status of 503 .*\/api\/v1\/me$/);
+  // What was wrong with that one says nothing about this one.
+  await name.fill('Ștefan Țurcanu');
+  await expect(name).toHaveAttribute('aria-invalid', 'false');
+  await save.click();
   await expect(page.getByText('Numele e salvat')).toBeVisible();
 
   // A second device: another browser, the same person. It waits a minute for its own code,

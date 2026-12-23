@@ -151,7 +151,10 @@ describe.each([
       posix.resolve('/run/secrets', target),
     );
     expect(new Set(files).size, 'two secrets in the same place').toBe(files.length);
+    // The value itself would be used even if the file is there as well.
+    const secrets = Object.keys(READERS).map((secret) => secret.toUpperCase());
     for (const [variable, value] of Object.entries(service.environment ?? {})) {
+      expect(secrets, `${variable} belongs in a file`).not.toContain(variable);
       expect(value, `${variable} holds a password`).not.toMatch(/:\/\/[^/]*:[^/]*@/);
       if (variable.endsWith('_FILE')) expect(files).toContain(value);
     }

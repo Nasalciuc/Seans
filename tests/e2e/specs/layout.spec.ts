@@ -38,11 +38,26 @@ for (const path of PAGES) {
     expect(await overflow(page)).toBe(0);
     await expectNoBarriers(page);
 
-    // The narrowest phone, or a laptop on which the text was made four times larger.
-    await page.setViewportSize({ width: 320, height: 640 });
-    await expect.poll(() => overflow(page)).toBe(0);
+    // The narrowest phone, or a laptop on which the text was made four times larger. Then a
+    // tablet held upright.
+    for (const width of [320, 768]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect.poll(() => overflow(page)).toBe(0);
+    }
   });
 }
+
+test('the menu is in the header only where there is room for it', async ({ page }) => {
+  const header = page.locator('header');
+  for (const path of ['/ro', '/ru']) {
+    await page.setViewportSize({ width: 848, height: 640 });
+    await page.goto(path);
+    await expect(header.getByRole('navigation')).toBeVisible();
+    expect(await header.evaluate((box) => box.scrollWidth - box.clientWidth), path).toBe(0);
+    await page.setViewportSize({ width: 847, height: 640 });
+    await expect(header.getByRole('navigation')).toBeHidden();
+  }
+});
 
 test('so does the page of a film in the minute it comes out', async ({ page }) => {
   // For this page it is next year, and the premiere it was waiting for has just begun.
