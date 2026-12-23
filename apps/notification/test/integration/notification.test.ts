@@ -46,6 +46,9 @@ const smtp = createServer((socket) => {
 });
 
 describe('notification', () => {
+  /** Closed at the end, the last first, also when only a part of it could be opened. */
+  const opened = new AsyncDisposableStack();
+  afterAll(() => opened.disposeAsync());
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
   let sender: EventBus;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -64,20 +67,19 @@ describe('notification', () => {
 
   beforeAll(async () => {
     broker = await createTestBroker();
+    opened.defer(broker.drop);
     sender = new EventBus(broker.url, 'sender', testLogger);
+    opened.defer(() => sender.close());
     database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
+    opened.defer(database.drop);
     db = new Client({ connectionString: database.url });
+    opened.defer(() => db.end());
     await db.connect();
     await new Promise<void>((resolve) => smtp.listen(0, '127.0.0.1', resolve));
+    opened.defer(() => void smtp.close());
     await start();
-  });
-  afterAll(async () => {
-    await app?.close();
-    await sender.close();
-    await broker.drop();
-    smtp.close();
-    await db.end();
-    await database.drop();
+    // One of the tests stops it and starts another.
+    opened.defer(() => app.close());
   });
 
   const newEmail = () => `${uniqueName('ana')}@seans.test`;
@@ -166,6 +168,30 @@ describe('notification', () => {
     await eventually(async () => expect(await finished('ok')).toBe(ok + 1), 10_000);
     expect(await inboxOf(email)).toHaveLength(1);
   }, 15_000);
+
+  it.each([
+    ['once', 1],
+    ['every time', 9],
+  ])('does not send again what it has sent, if writing that down fails %s', async (_, times) => {
+    await db.query(`
+      CREATE SEQUENCE tries;
+      CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF nextval('tries') <= ${times} THEN RAISE 'the connection is lost'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER fail BEFORE UPDATE OF sent_at ON deliveries
+        FOR EACH ROW EXECUTE FUNCTION fail()`);
+    onTestFinished(async () => {
+      await db.query('DROP FUNCTION fail CASCADE; DROP SEQUENCE tries');
+    });
+    const email = newEmail();
+    const retried = await finished('retried');
+    const id = await deliver(request(email, 'ro'));
+    expect(await finished('retried')).toBe(retried);
+    expect(await inboxOf(email)).toHaveLength(1);
+    const { rows } = await db.query('SELECT sent_at FROM deliveries WHERE event_id = $1', [id]);
+    expect(rows[0].sent_at !== null).toBe(times === 1);
+  });
 
   it('gives up on a mail server that takes the call and then says nothing', async () => {
     const silent = createServer().listen(0, '127.0.0.1');
