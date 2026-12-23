@@ -5,6 +5,8 @@ import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { reviews, votes, watchlist } from './schema.js';
 
 export const WATCHLIST_LIMIT = 500;
+/** Any number, as long as no other pair of locks in this database begins with it. */
+const WATCHLIST_LOCK = 7_302;
 
 @Injectable()
 export class ReviewsRepository {
@@ -51,13 +53,19 @@ export class ReviewsRepository {
     return { vote: vote[0]?.value, inWatchlist: listed > 0, review };
   }
 
-  /** Returns false when the list is full. */
-  async addToWatchlist(accountId: string, filmId: string): Promise<boolean> {
-    if ((await this.db.$count(watchlist, eq(watchlist.accountId, accountId))) >= WATCHLIST_LIMIT) {
-      return false;
-    }
-    await this.db.insert(watchlist).values({ accountId, filmId }).onConflictDoNothing();
-    return true;
+  /** Returns false when the list is full. A film that is already on it is always welcome. */
+  addToWatchlist(accountId: string, filmId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // One at a time for each person, or two requests could both take the last place.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${WATCHLIST_LOCK}, hashtext(${accountId}))`,
+      );
+      if ((await tx.$count(watchlist, ofPerson(watchlist, accountId, filmId))) > 0) return true;
+      const listed = await tx.$count(watchlist, eq(watchlist.accountId, accountId));
+      if (listed >= WATCHLIST_LIMIT) return false;
+      await tx.insert(watchlist).values({ accountId, filmId });
+      return true;
+    });
   }
 
   async removeFromWatchlist(accountId: string, filmId: string): Promise<void> {

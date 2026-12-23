@@ -57,14 +57,27 @@ export const filmStats = pgTable(
     /** How many people gave 1, 2, … 10. */
     histogram: integer().array().notNull(),
     changedAt: timestamp({ withTimezone: true }).notNull(),
+    /** Grows with every change of the totals. */
+    version: integer().notNull().default(1),
+    /** The last version the broker has taken. While it is behind, there is something to announce. */
+    announcedVersion: integer().notNull().default(0),
+    /** When an instance last set out to announce it, whether it managed to or not. */
     announcedAt: timestamp({ withTimezone: true }).notNull().default(sql`'epoch'`),
   },
   (table) => [
     index('film_stats_to_announce')
-      .on(table.changedAt)
-      .where(sql`${table.changedAt} > ${table.announcedAt}`),
+      .on(table.announcedAt)
+      .where(sql`${table.version} > ${table.announcedVersion}`),
   ],
 );
+
+/** What we were told about films. The catalogue owns them. */
+export const films = pgTable('films', {
+  filmId: uuid().primaryKey(),
+  releaseAt: timestamp({ withTimezone: true }),
+  /** When the catalogue announced it. What we asked for ourselves is older than any announcement. */
+  announcedAt: timestamp({ withTimezone: true }).notNull().default(sql`'epoch'`),
+});
 
 export const reviews = pgTable(
   'reviews',

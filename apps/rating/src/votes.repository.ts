@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Database } from '@seans/common/db';
 import { InjectDb } from '@seans/common/infra';
-import { inArray, sql } from 'drizzle-orm';
+import { and, gt, inArray, lt, sql } from 'drizzle-orm';
 import { CONFIG, type Config } from './config.js';
 import { filmStats, voteDeltas, votes } from './schema.js';
 
@@ -92,7 +92,9 @@ export class VotesRepository {
             FROM unnest(total.histogram, excluded.histogram)
               WITH ORDINALITY AS t (before, change, value)
           ),
-          changed_at = excluded.changed_at`);
+          version = total.version + 1,
+          -- The time after the row was locked, so that a later version never has an earlier one.
+          changed_at = clock_timestamp()`);
     });
   }
 
@@ -100,32 +102,41 @@ export class VotesRepository {
     return this.db.select().from(filmStats).where(inArray(filmStats.filmId, filmIds));
   }
 
-  /** Films whose rating changed since it was last announced, each at most every 5 seconds. */
-  async takeForAnnouncement(): Promise<Stats[]> {
+  /**
+   * Films whose rating has changed since it was last announced, each at most every 5 seconds.
+   * One that is taken and never marked, because the process died or the broker was away, comes
+   * up again after the same 5 seconds: nothing is lost, and something may be announced twice.
+   */
+  takeForAnnouncement(): Promise<Stats[]> {
+    const pause = sql`make_interval(secs => ${ANNOUNCE_EVERY_SECONDS})`;
+    const due = this.db
+      .select({ filmId: filmStats.filmId })
+      .from(filmStats)
+      .where(
+        and(
+          gt(filmStats.version, filmStats.announcedVersion),
+          lt(filmStats.announcedAt, sql`now() - ${pause}`),
+        ),
+      )
+      .orderBy(filmStats.announcedAt)
+      .limit(ANNOUNCE_BATCH)
+      .for('update', { skipLocked: true });
     return this.db
       .update(filmStats)
       .set({ announcedAt: sql`now()` })
-      .where(
-        inArray(
-          filmStats.filmId,
-          this.db
-            .select({ filmId: filmStats.filmId })
-            .from(filmStats)
-            .where(
-              sql`${filmStats.changedAt} > ${filmStats.announcedAt}
-                AND ${filmStats.announcedAt} < now() - make_interval(secs => ${ANNOUNCE_EVERY_SECONDS})`,
-            )
-            .limit(ANNOUNCE_BATCH)
-            .for('update', { skipLocked: true }),
-        ),
-      )
+      .where(inArray(filmStats.filmId, due))
       .returning();
   }
 
-  async announceAgain(filmIds: string[]): Promise<void> {
-    await this.db
-      .update(filmStats)
-      .set({ announcedAt: sql`'epoch'` })
-      .where(inArray(filmStats.filmId, filmIds));
+  /** The totals may have changed again since they were taken: then they stay due. */
+  async markAnnounced(announced: Stats[]): Promise<void> {
+    if (announced.length === 0) return;
+    const ids = sql.param(announced.map((stats) => stats.filmId));
+    const versions = sql.param(announced.map((stats) => stats.version));
+    await this.db.execute(sql`
+      UPDATE ${filmStats} AS total
+      SET announced_version = greatest(total.announced_version, sent.version)
+      FROM unnest(${ids}::uuid[], ${versions}::int[]) AS sent (film_id, version)
+      WHERE total.film_id = sent.film_id`);
   }
 }
