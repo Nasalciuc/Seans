@@ -105,6 +105,60 @@ test('the list of films to see', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
 });
 
+test('the next person at the same computer starts from nothing', async ({ page }) => {
+  // Without a reload in between: what the first one left in memory is what matters here.
+  const openTheBestFilm = async () => {
+    await page.getByRole('navigation').getByRole('link', { name: 'Top' }).click();
+    await page.getByRole('main').locator('a[href^="/ro/film/"]').first().click();
+    await expect(page.getByRole('radio')).toHaveCount(10);
+  };
+  await page.goto('/ro/intra');
+  await login(page);
+  await openTheBestFilm();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/vote') && r.status() === 200);
+  await page.getByRole('radio', { name: /^3,/ }).click();
+  await page.getByRole('button', { name: 'Vreau să văd' }).click();
+  await expect(page.getByRole('button', { name: 'E pe lista ta' })).toBeVisible();
+  await saved;
+
+  await page.getByRole('link', { name: 'Contul tău' }).click();
+  await page.getByRole('button', { name: 'Ieși din cont' }).click();
+  await expect(page).toHaveURL(/\/ro$/);
+  await page.getByRole('link', { name: 'Intră în cont' }).click();
+  await login(page);
+  await openTheBestFilm();
+  await expect(page.getByRole('button', { name: 'Vreau să văd' })).toBeVisible();
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+});
+
+test('when the server refuses, the page says so and shows what is true', async ({
+  page,
+  problems,
+}) => {
+  await page.goto('/ro/intra?dupa=/ro/film/spring');
+  await login(page);
+  await page.getByRole('button', { name: 'Vreau să văd' }).click();
+  await expect(page.getByRole('button', { name: 'E pe lista ta' })).toBeVisible();
+  const refuse = (url: string) =>
+    page.route(url, (route) =>
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 503 }) : route.continue(),
+    );
+
+  await refuse('**/api/v1/me/watchlist/*');
+  await page.goto('/ro/lista');
+  await page.getByRole('button', { name: 'Scoate din listă: Primăvara' }).click();
+  await expect(page.getByText('Nu a mers.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Primăvara' })).toBeVisible();
+
+  await refuse('**/auth/refresh');
+  await page.goto('/ro/cont');
+  await page.getByRole('button', { name: 'Ieși din cont' }).click();
+  await expect(page.getByText('Nu a mers.')).toBeVisible();
+  await expect(page.getByText('Intri cu')).toBeVisible();
+  // The browser reports the two refusals itself.
+  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes('status of 503')));
+});
+
 test('name, devices and leaving', async ({ page, browser }) => {
   const email = newEmail();
   await page.goto('/ro/intra?dupa=/ro/cont');

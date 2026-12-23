@@ -23,8 +23,10 @@ test('a script that was not ours does not run', async ({ page, problems }) => {
     return 'broken' in window;
   });
   expect(ran).toBe(false);
-  await expect.poll(() => problems.length).toBeGreaterThan(0);
-  expect(problems.splice(0).join()).toContain('Content Security Policy');
+  const refused = () => problems.findIndex((p) => p.includes('Content Security Policy'));
+  await expect.poll(refused).toBeGreaterThanOrEqual(0);
+  // The one error that is expected. Any other stays, and fails the test.
+  problems.splice(refused(), 1);
 });
 
 test('the refresh token is out of reach, and no token is stored', async ({ page, context }) => {
@@ -44,8 +46,11 @@ test('another site cannot use someone’s session', async ({ page, request }) =>
     headers: { origin: 'https://evil.test' },
   });
   expect(answer.status()).toBe(403);
-  const framed = await request.get('/ro', { headers: { accept: 'text/html' } });
-  expect(framed.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+  // Whatever the browser says it wants, a page comes with its policy.
+  for (const accept of ['text/html', '*/*']) {
+    const framed = await request.get('/ro', { headers: { accept } });
+    expect(framed.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+  }
 });
 
 test('what is internal stays inside', async ({ request }) => {

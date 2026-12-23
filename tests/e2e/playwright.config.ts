@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/** Runs against a site that is already up: `docker compose up`, then `pnpm seed`. */
+/**
+ * Runs against a site that is already up: `pnpm start`. A run asks for about 15 login codes and
+ * one address gets 30 in ten minutes, so the third run in a row has to wait.
+ */
 export default defineConfig({
   testDir: 'specs',
   timeout: 30_000,

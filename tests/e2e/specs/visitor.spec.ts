@@ -48,6 +48,13 @@ test('search forgives typos and works in both languages', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Ultimul tramvai/ })).toBeVisible();
   await box.fill('qqqqqq');
   await expect(page.getByRole('heading', { name: /Nu am găsit nimic/ })).toBeVisible();
+
+  // On a narrow screen the search is a link, here to the page that is already open.
+  await expect(page).toHaveURL(/q=qqqqqq$/);
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.getByRole('link', { name: 'Caută un film' }).click();
+  await expect(box).toHaveValue('');
+  await expect(page.getByRole('heading', { name: /Nu am găsit nimic/ })).toHaveCount(0);
 });
 
 test('the other language is one press away, on the same page', async ({ page }) => {
@@ -56,6 +63,10 @@ test('the other language is one press away, on the same page', async ({ page }) 
   await expect(page).toHaveURL(/\/ru\/film\/sintel$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByRole('heading', { name: 'Синтел', level: 1 })).toBeVisible();
+
+  await page.goto('/ro/filme?tip=seriale');
+  await page.getByRole('link', { name: 'Русская версия' }).click();
+  await expect(page).toHaveURL(/\/ru\/filme\?tip=seriale$/);
 });
 
 test('a film still to come cannot be rated yet', async ({ page }) => {
@@ -64,11 +75,38 @@ test('a film still to come cannot be rated yet', async ({ page }) => {
   await expect(page.getByRole('radio')).toHaveCount(0);
 });
 
+test('the lights go down for every text at once', async ({ page }) => {
+  await page.goto('/ro/film/sintel');
+  const late = await page.evaluate(async () => {
+    const colour = (element: Element) => getComputedStyle(element).color;
+    const root = document.documentElement;
+    const before = colour(root);
+    const texts = [...document.querySelectorAll('body *')].filter((e) => colour(e) === before);
+    document.querySelector<HTMLElement>('[aria-label="Stinge lumina"]')?.click();
+    while (colour(root) === before) await new Promise(requestAnimationFrame);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const halfway = colour(root);
+    return texts
+      .filter((element) => element.isConnected && colour(element) !== halfway)
+      .map((element) => element.outerHTML.slice(0, 80));
+  });
+  expect(late).toEqual([]);
+});
+
 test('the lights stay off after a reload, without a white flash', async ({ page }) => {
   await page.goto('/ro');
   await page.getByRole('button', { name: 'Stinge lumina' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sala');
-  await page.reload({ waitUntil: 'commit' });
+
+  // What the page looks like when the browser is about to draw it for the first time.
+  await page.addInitScript(() => {
+    requestAnimationFrame(() => {
+      const { theme } = document.documentElement.dataset;
+      Object.assign(window, { firstFrame: theme ?? 'light' });
+    });
+  });
+  await page.reload();
+  expect(await page.evaluate('firstFrame')).toBe('sala');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sala');
   await expect(page.getByRole('button', { name: 'Aprinde lumina' })).toBeVisible();
 });

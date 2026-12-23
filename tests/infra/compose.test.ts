@@ -10,6 +10,7 @@ import { parse } from 'yaml';
 
 interface Service {
   image: string;
+  user?: string;
   ports?: string[];
   networks?: string[] | Record<string, unknown>;
   volumes?: string[];
@@ -37,6 +38,9 @@ const load = (name: string) =>
 const server = load('compose.yaml');
 const demo = load('compose.override.yaml');
 const local = load('compose.infra.yaml');
+
+/** Anyone but root, by name or by number. */
+const ORDINARY_USER = /^(?!(root|0+)(:|$))\w/;
 
 const servicesOf = (compose: Compose) => Object.entries(compose.services);
 const networksOf = ({ networks = [] }: Service) =>
@@ -81,6 +85,9 @@ describe('on a server', () => {
     expect(service.mem_limit).toBeDefined();
     expect(service.privileged ?? service.network_mode ?? service.pid).toBeUndefined();
     expect(service.volumes?.join() ?? '').not.toContain('docker.sock');
+    // Our own images say who they run as in the recipe, which is checked below.
+    const isOurs = service.image.startsWith('seans/');
+    if (service.user !== undefined || !isOurs) expect(service.user).toMatch(ORDINARY_USER);
   });
 
   it.each(servicesOf(server))(
@@ -107,6 +114,21 @@ describe('on this computer', () => {
 });
 
 describe('images', () => {
+  it('of ours run as an ordinary user', () => {
+    const recipe = readFileSync(new URL('../../infra/docker/Dockerfile', import.meta.url), 'utf8');
+    const stages = recipe.split(/^FROM /m).slice(1);
+    /** The last word about it, here or in the stage this one is built on. */
+    const userOf = (name: string): string | undefined => {
+      const stage = stages.find((text) => text.match(/^\S+ AS (\S+)/)?.[1] === name);
+      const user = stage
+        ?.match(/^USER (\S+)/gm)
+        ?.at(-1)
+        ?.slice('USER '.length);
+      return user ?? (stage && userOf(stage.split(' ', 1)[0] ?? ''));
+    };
+    for (const target of ['service', 'web']) expect(userOf(target)).toMatch(ORDINARY_USER);
+  });
+
   const images = [server, demo, local]
     .flatMap((compose) => Object.values(compose.services))
     .map(({ image }) => image)
