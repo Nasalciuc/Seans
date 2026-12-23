@@ -34,7 +34,7 @@ export const eventsPublished = new prom.Counter({
 
 export const eventsConsumed = new prom.Counter({
   name: 'events_consumed_total',
-  help: 'Events handled, by type and outcome (ok, duplicate, retried, dead)',
+  help: 'Events handled, by type and outcome (ok, retried, dead)',
   labelNames: ['type', 'outcome'],
   registers: [registry],
 });

@@ -30,6 +30,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm boundaries
 
   contracts:
     name: Contracts
@@ -52,6 +53,8 @@ jobs:
       - name: Generated code is up to date
         run: |
           pnpm gen
+          # Without this, a new file that somebody forgot to commit would not count.
+          git add --intent-to-add .
           git diff --exit-code
 
   integration:

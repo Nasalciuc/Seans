@@ -1,13 +1,30 @@
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type DatabaseHandle } from '../../src/db.js';
-import type { EventBus } from '../../src/events.js';
+import { EventBus } from '../../src/events.js';
+import { outboxOldest } from '../../src/metrics.js';
 import { addToOutbox, OutboxRelay, outbox } from '../../src/outbox.js';
-import { createTestDatabase, testLogger } from '../../src/testing.js';
+import {
+  createTestDatabase,
+  deleteQueues,
+  eventually,
+  testLogger,
+  testUrls,
+  uniqueName,
+  withBroker,
+} from '../../src/testing.js';
 
 const film = { filmId: 'f-1', slug: 'sintel', releaseAt: undefined };
 
 describe('outbox', () => {
+  /** Events of these tests only: other tests use the same broker. */
+  const options = { exchange: uniqueName('events') };
+  const bus = new EventBus(testUrls.rabbitmq, uniqueName('sender'), testLogger, options);
+  /** Connected to nothing, like a bus whose broker is down. */
+  const cutOff = new EventBus('amqp://127.0.0.1:1', uniqueName('sender'), testLogger, options);
+  const service = uniqueName('receiver');
+  const receiver = new EventBus(testUrls.rabbitmq, service, testLogger, options);
+  const received: { id: string; slug: string }[] = [];
   let handle: DatabaseHandle<{ outbox: typeof outbox }>;
   let drop: () => Promise<void>;
 
@@ -23,21 +40,26 @@ describe('outbox', () => {
     await handle.db.execute(sql`
       CREATE TABLE outbox (
         id uuid PRIMARY KEY DEFAULT uuidv7(), "type" text NOT NULL, data jsonb NOT NULL,
-        occurred_at timestamptz NOT NULL DEFAULT now(), locked_until timestamptz,
+        occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(), locked_until timestamptz,
         published_at timestamptz)`);
   });
-  beforeEach(() => handle.db.execute(sql`TRUNCATE outbox`));
+  beforeEach(async () => {
+    received.length = 0;
+    await handle.db.execute(sql`TRUNCATE outbox`);
+  });
   afterAll(async () => {
+    await Promise.all([bus.close(), cutOff.close(), receiver.close()]);
+    await deleteQueues(service);
+    await withBroker((channel) => channel.deleteExchange(options.exchange));
     await handle.pool.end();
     await drop();
   });
 
-  const fakeBus = (publishEncoded: EventBus['publishEncoded']) =>
-    ({ publishEncoded }) as unknown as EventBus;
-  const relay = (publish: EventBus['publishEncoded']) =>
-    new OutboxRelay(handle.db, fakeBus(publish), testLogger);
+  const relay = (through = bus) => new OutboxRelay(handle.db, through, testLogger);
   const pending = async () =>
     (await handle.db.select().from(outbox).where(sql`published_at IS NULL`)).length;
+  const endLease = () =>
+    handle.db.execute(sql`UPDATE outbox SET locked_until = now() - interval '1 second'`);
 
   it('saves the event only if the transaction commits', async () => {
     const work = handle.db.transaction(async (tx) => {
@@ -48,42 +70,67 @@ describe('outbox', () => {
     expect(await pending()).toBe(0);
   });
 
-  it('publishes in order and marks what was sent', async () => {
-    for (const slug of ['a', 'b', 'c']) {
-      await addToOutbox(handle.db, 'catalog.film.published', { ...film, slug });
-    }
-    const sent: unknown[] = [];
-    await relay(async (_type, data) => {
-      sent.push((data as { slug: string }).slug);
-    }).publishBatch();
-    expect(sent).toEqual(['a', 'b', 'c']);
-    expect(await pending()).toBe(0);
-  });
-
-  it('keeps an event the broker refused, and sends it after the lease runs out', async () => {
+  it('keeps an event for as long as no service has a queue for it', async () => {
     await addToOutbox(handle.db, 'catalog.film.published', film);
-    const refuse = vi.fn().mockRejectedValue(new Error('broker away'));
-    await expect(relay(refuse).publishBatch()).rejects.toThrow('broker away');
+    await expect(relay().publishBatch()).rejects.toThrow('no queue');
     expect(await pending()).toBe(1);
 
-    const accept = vi.fn().mockResolvedValue(undefined);
-    await relay(accept).publishBatch();
-    expect(accept).not.toHaveBeenCalled();
-    await handle.db.execute(sql`UPDATE outbox SET locked_until = now() - interval '1 second'`);
-    await relay(accept).publishBatch();
-    expect(accept).toHaveBeenCalledTimes(1);
+    // From here on, for the tests below too, there is one.
+    await receiver.subscribe(
+      {
+        'catalog.film.published': async ({ id, data }) => {
+          received.push({ id, slug: data.slug });
+        },
+      },
+      { prefetch: 1 },
+    );
+    await endLease();
+    await relay().publishBatch();
     expect(await pending()).toBe(0);
+    await eventually(async () => expect(received).toMatchObject([{ slug: 'sintel' }]));
+  });
+
+  it('publishes in order and marks what was sent', async () => {
+    const slugs = ['a', 'b', 'c'];
+    for (const slug of slugs) {
+      await addToOutbox(handle.db, 'catalog.film.published', { ...film, slug });
+    }
+    await relay().publishBatch();
+    expect(await pending()).toBe(0);
+    await eventually(async () => expect(received.map((event) => event.slug)).toEqual(slugs));
+  });
+
+  it('keeps an event while the broker is down, and sends it after the lease runs out', async () => {
+    await addToOutbox(handle.db, 'catalog.film.published', film);
+    await expect(relay(cutOff).publishBatch()).rejects.toThrow();
+    expect(await pending()).toBe(1);
+
+    // Still leased: whoever took it may be about to send it.
+    await relay().publishBatch();
+    expect(await pending()).toBe(1);
+    await endLease();
+    await relay().publishBatch();
+    expect(await pending()).toBe(0);
+    await eventually(async () => expect(received).toHaveLength(1));
+  });
+
+  it('shows how long the oldest event has been waiting, leased or not', async () => {
+    const age = async () => (await outboxOldest.get()).values[0]?.value;
+    await relay().publishBatch();
+    expect(await age()).toBe(0);
+
+    await addToOutbox(handle.db, 'catalog.film.published', film);
+    await handle.db.execute(sql`UPDATE outbox SET
+      occurred_at = now() - interval '1 hour', locked_until = now() + interval '1 minute'`);
+    await relay().publishBatch();
+    expect(await age()).toBeCloseTo(3600, -2);
   });
 
   it('never gives the same event to two relays at once', async () => {
     for (let i = 0; i < 150; i++) await addToOutbox(handle.db, 'catalog.film.published', film);
-    const seen: string[] = [];
-    const slow: EventBus['publishEncoded'] = async (_t, _d, options) => {
-      seen.push(options?.id ?? '');
-      await new Promise((resolve) => setTimeout(resolve, 1));
-    };
-    await Promise.all([relay(slow).publishBatch(), relay(slow).publishBatch()]);
-    expect(seen).toHaveLength(150);
-    expect(new Set(seen).size).toBe(150);
+    await Promise.all([relay().publishBatch(), relay().publishBatch()]);
+    expect(await pending()).toBe(0);
+    await eventually(async () => expect(received).toHaveLength(150));
+    expect(new Set(received.map((event) => event.id)).size).toBe(150);
   });
 });

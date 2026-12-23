@@ -85,6 +85,41 @@ describe('ReadThroughCache', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('does not bring back what was forgotten while it was loading, here or elsewhere', async () => {
+    const elsewhere = new ReadThroughCache(redis, 'other', testLogger);
+    let answer = (_: string) => {};
+    const slowly = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
+    const first = elsewhere.get(key, policy, slowly);
+    await eventually(async () => expect(slowly).toHaveBeenCalled());
+
+    await cache.forget(key);
+    // Whoever asks now must not be given the answer to the old question.
+    expect(await elsewhere.get(key, policy, async () => 'new')).toBe('new');
+    answer('old');
+    expect(await first).toBe('old');
+    for (const each of [cache, elsewhere]) {
+      expect(await each.get(key, policy, async () => 'new')).toBe('new');
+    }
+  });
+
+  it('forgets a group at once, whatever its keys are', async () => {
+    const group = uniqueName('lists');
+    const grouped = { ...policy, group };
+    const keys = [key, uniqueName('list')];
+    for (const each of keys) await cache.get(each, grouped, async () => 'old');
+    await cache.get(`${key}:other`, policy, async () => 'old');
+    await cache.forget(group);
+    for (const each of keys) expect(await cache.get(each, grouped, async () => 'new')).toBe('new');
+    expect(await cache.get(`${key}:other`, policy, async () => 'new')).toBe('old');
+  });
+
+  it('gives the same shape the first time and from the cache', async () => {
+    const load = vi.fn().mockResolvedValue({ releaseAt: new Date(0), year: undefined });
+    const fresh = await cache.get(key, policy, load);
+    expect(fresh).toStrictEqual({ releaseAt: '1970-01-01T00:00:00.000Z' });
+    expect(await cache.get(key, policy, load)).toStrictEqual(fresh);
+  });
+
   it('reads from the source when Redis is down', async () => {
     const broken = new ReadThroughCache(down, 'down', testLogger);
     expect(await broken.get(key, policy, async () => 'fresh')).toBe('fresh');

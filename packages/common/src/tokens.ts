@@ -130,10 +130,7 @@ export class RefreshTokens {
   private readonly currentKid: string;
 
   /** Secrets separated by whitespace: the first one signs, all of them verify. */
-  constructor(
-    secrets: string,
-    private readonly ttlSeconds: number,
-  ) {
+  constructor(secrets: string) {
     const list = secrets.split(/\s+/).filter(Boolean);
     if (!list[0]) throw new Error('No refresh secret');
     for (const secret of list) {
@@ -143,9 +140,9 @@ export class RefreshTokens {
     this.currentKid = keyId(`kid|${list[0]}`);
   }
 
-  sign(subject: Omit<RefreshClaims, 'issuedAt' | 'expiresAt'>, now = nowInSeconds()) {
-    const expiresAt = now + this.ttlSeconds;
-    const { accountId, role, sessionId, generation } = subject;
+  /** The caller says when it ends: the moment that is saved with the session as well. */
+  sign(claims: Omit<RefreshClaims, 'issuedAt'>, now = nowInSeconds()) {
+    const { accountId, role, sessionId, generation, expiresAt } = claims;
     const payload = [this.currentKid, accountId, role, sessionId, generation, now, expiresAt].join(
       '|',
     );
