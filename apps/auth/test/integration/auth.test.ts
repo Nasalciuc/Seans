@@ -38,10 +38,8 @@ describe('auth', () => {
   const accessTokens = new AccessTokenVerifier(keys.publicKey);
   const refreshTokens = new RefreshTokens(refreshSecret);
   const redis = createRedis(testUrls.redis, 'test', testLogger);
-  opened.defer(async () => {
-    await redis.del(SUSPEND_ROTATION_KEY);
-    redis.disconnect();
-  });
+  opened.defer(() => redis.disconnect());
+  opened.defer(async () => void (await redis.del(SUSPEND_ROTATION_KEY)));
   const mail: OtpRequested[] = [];
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -413,31 +411,36 @@ describe('auth', () => {
   });
 
   // Last: it takes the database away.
-  it('keeps refreshing with the database gone', async () => {
+  it('keeps refreshing with the database gone, and still looks at the lever', async () => {
     const { refreshToken, identity } = await login();
     const dayOld = cookieFrom(identity, 0, 25);
     const expiresAt = refreshTokens.verify(dayOld)?.expiresAt;
     const admin = new Client({ connectionString: testUrls.postgres });
+    onTestFinished(() => admin.end());
     await admin.connect();
     const name = new URL(database.url).pathname.slice(1);
+    onTestFinished(async () => {
+      await admin.query(`ALTER DATABASE ${name} ALLOW_CONNECTIONS true`);
+    });
     await admin.query(`ALTER DATABASE ${name} ALLOW_CONNECTIONS false`);
     await admin.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1', [
       name,
     ]);
-    try {
-      expect((await refresh(refreshToken)).status).toBe(200);
-      // The rotation waits for tomorrow, with the same generation and the same end.
-      const postponed = refreshTokens.verify(newRefreshToken(await refresh(dayOld)) ?? '');
-      expect(postponed).toMatchObject({ generation: 0, expiresAt });
-      expect(postponed?.issuedAt).toBeGreaterThan(now() - HOUR);
 
-      // Whoever could not log out keeps the cookie, to try again.
-      const failed = await refresh(refreshToken, { method: 'DELETE' });
-      expect(failed.status).toBe(500);
-      expect(failed.headers.getSetCookie()).toEqual([]);
-    } finally {
-      await admin.query(`ALTER DATABASE ${name} ALLOW_CONNECTIONS true`);
-      await admin.end();
-    }
+    expect((await refresh(refreshToken)).status).toBe(200);
+    // The rotation waits for tomorrow, with the same generation and the same end.
+    const postponed = refreshTokens.verify(newRefreshToken(await refresh(dayOld)) ?? '');
+    expect(postponed).toMatchObject({ generation: 0, expiresAt });
+    expect(postponed?.issuedAt).toBeGreaterThan(now() - HOUR);
+
+    // Whoever could not log out keeps the cookie, to try again.
+    const failed = await refresh(refreshToken, { method: 'DELETE' });
+    expect(failed.status).toBe(500);
+    expect(failed.headers.getSetCookie()).toEqual([]);
+
+    const guard = app.get(SessionGuard);
+    await redis.set(SUSPEND_ROTATION_KEY, '1', 'EX', 60);
+    await expect(guard.poll()).rejects.toThrow();
+    expect(guard.rotationSuspended).toBe(true);
   });
 });
