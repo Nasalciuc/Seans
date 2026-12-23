@@ -1,4 +1,5 @@
 import {
+  type BeforeApplicationShutdown,
   type DynamicModule,
   Global,
   Inject,
@@ -35,15 +36,22 @@ export interface InfraOptions {
   rabbitmqUrl?: string;
 }
 
-/** Connections go last: whatever still runs may need them. */
+/**
+ * No new events first, and the ones in work are finished while everything still runs, in this
+ * module and in the others. The connections go last.
+ */
 @Injectable()
-class ConnectionCloser implements OnApplicationShutdown {
+class ConnectionCloser implements BeforeApplicationShutdown, OnApplicationShutdown {
   constructor(
     @Inject(EventBus) private readonly bus: EventBus | null,
     @Inject(DATABASE_HANDLE) private readonly database: DatabaseHandle<never> | null,
     @InjectRedisState() private readonly state: Redis | null,
     @InjectRedisCache() private readonly cache: Redis | null,
   ) {}
+
+  async beforeApplicationShutdown(): Promise<void> {
+    await this.bus?.stopConsuming();
+  }
 
   async onApplicationShutdown(): Promise<void> {
     await this.bus?.close();
