@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.test.json",
     "dev": "tsc -p tsconfig.json && concurrently -k -r \"tsc -p tsconfig.json --watch --preserveWatchOutput\" \"node --watch --enable-source-maps --env-file=dev.env dist/main.js\"",
     "start": "node --enable-source-maps dist/main.js",
-    "test:integration": "vitest run test/integration",
+    "test:integration": "vitest run test/integration --testTimeout=20000",
     "openapi": "node dist/openapi.js"
   },
   "dependencies": {

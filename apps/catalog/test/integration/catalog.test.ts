@@ -22,7 +22,7 @@ import {
   type UpsertFilmRequest,
 } from '@seans/contracts/catalog';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { serviceOptions } from '../../src/catalog.module.js';
 import { readConfig } from '../../src/config.js';
 import { slugify } from '../../src/metadata.js';
@@ -262,11 +262,14 @@ describe('catalog', () => {
     });
 
     it('takes a film off the list of those to come as soon as it is out', async () => {
-      const filmId = await add({ slug: 'chiar-acum' }, new Date(Date.now() + 2000));
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const filmId = await add({ slug: 'chiar-acum' }, tomorrow);
       const ahead = async () => (await list({ upcomingOnly: true })).films.map(({ id }) => id);
       expect(await ahead()).toContain(filmId);
-      // The list is in the cache now, from before the premiere.
-      await eventually(async () => expect(await ahead()).not.toContain(filmId), 4000);
+      // The list is in the cache now, from before the premiere, and in this process it is over.
+      vi.setSystemTime(tomorrow);
+      onTestFinished(() => void vi.useRealTimers());
+      expect(await ahead()).not.toContain(filmId);
     });
 
     it('shows the programme in order, and only what is inside the window', async () => {
@@ -473,7 +476,7 @@ describe('catalog', () => {
     const soon = new Date(Date.now() + 2 * 60 * 60 * 1000);
     await catalog.getProgramme({ locale: 'ro', from: new Date(), to: soon });
     await catalog.getFilm({ locale: 'ro', slug: 'plin-7' });
-    expect(await search('serebriannyi far turcanu')).toBeDefined();
+    expect(await search('sarpelle de argnt')).toContain('sarpele-de-argint');
     await settle();
     expect((await rowsRead()) - before).toBeLessThan(2000);
   });
