@@ -1,0 +1,34 @@
+{
+  "name": "@seans/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./auth": "./dist/gen/seans/auth/v1/auth.js",
+    "./users": "./dist/gen/seans/users/v1/users.js",
+    "./catalog": "./dist/gen/seans/catalog/v1/catalog.js",
+    "./rating": "./dist/gen/seans/rating/v1/rating.js",
+    "./events": "./dist/gen/seans/events/v1/events.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "gen": "buf generate",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "lint:proto": "buf lint",
+    "breaking": "buf breaking --against '../../.git#branch=main,subdir=packages/contracts'"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "catalog:",
+    "@grpc/grpc-js": "catalog:"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "catalog:",
+    "@types/node": "catalog:",
+    "ts-proto": "catalog:",
+    "typescript": "catalog:"
+  }
+}
