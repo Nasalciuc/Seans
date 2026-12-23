@@ -8,6 +8,7 @@ import { createService } from '@seans/common/service';
 import {
   createTestBroker,
   createTestDatabase,
+  deliver,
   eventually,
   freePort,
   testLogger,
@@ -261,13 +262,8 @@ describe('catalog', () => {
       const at = (seconds: number) => ({
         occurredAt: new Date(Date.now() + seconds * 1000).toISOString(),
       });
-      await bus.publish('rating.film.updated', rating(20), at(0));
-      await bus.publish('rating.film.updated', rating(10), at(-60));
-      await eventually(async () => {
-        const { films } = await catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
-        expect(films[0]?.rating?.votes).toBe(20);
-      });
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await deliver(bus, 'rating.film.updated', rating(20), at(0));
+      await deliver(bus, 'rating.film.updated', rating(10), at(-60));
       const { films } = await catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
       expect(films[0]?.rating?.votes).toBe(20);
     });

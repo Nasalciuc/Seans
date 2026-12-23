@@ -3,9 +3,9 @@ import { type AddressInfo, connect, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus } from '@seans/common/events';
-import { eventsConsumed } from '@seans/common/metrics';
 import { createService } from '@seans/common/service';
 import {
+  countHandled,
   createTestBroker,
   createTestDatabase,
   eventually,
@@ -87,12 +87,7 @@ describe('notification', () => {
     expiresAt: new Date(Date.now() + expiresInMs),
   });
 
-  /** How many times the service has finished with an event in this way. */
-  const finished = async (outcome: 'ok' | 'retried') => {
-    const { values } = await eventsConsumed.get();
-    const found = values.find(({ labels }) => 'outcome' in labels && labels.outcome === outcome);
-    return found?.value ?? 0;
-  };
+  const finished = (outcome: 'ok' | 'retried') => countHandled('auth.otp.requested', outcome);
   /** Sends the same event a number of times, and waits until the service is done with all of them. */
   const deliver = async (data: ReturnType<typeof request>, times = 1, id = crypto.randomUUID()) => {
     const before = await finished('ok');

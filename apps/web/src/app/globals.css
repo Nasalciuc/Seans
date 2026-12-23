@@ -2,7 +2,7 @@
 
 /*
  * Two moods. "Foaier" is printed paper, for browsing. "Sală" is the room once the lights are
- * off. Every colour of the site is one of these eight names.
+ * off. Every colour of the site is one of these names.
  */
 :root {
   --bg: #f4eee3;
@@ -12,8 +12,7 @@
   --line: #ddd2c2;
   --accent: #ca3015;
   --on-accent: #ffffff;
-  --live: #b36b00;
-  --ok: #2e7d5b;
+  --live: #985a00;
   --flap: #211a15;
   --flap-ink: #f6f0e6;
   color-scheme: light;
@@ -27,7 +26,6 @@
   --accent: #ff5a3c;
   --on-accent: #1b0d08;
   --live: #ffb52e;
-  --ok: #5cc295;
   --flap: #2a221c;
   --flap-ink: #f6f0e6;
   color-scheme: dark;
@@ -86,7 +84,6 @@ html[data-dimming] * {
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-live: var(--live);
-  --color-ok: var(--ok);
 
   --font-display: var(--font-unbounded);
   --font-sans: var(--font-onest);

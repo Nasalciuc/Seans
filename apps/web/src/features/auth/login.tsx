@@ -58,6 +58,7 @@ export function Login() {
         key={challenge.id}
         challenge={challenge}
         onResend={() => askForCode(challenge.email)}
+        isResending={send.isPending}
         resendError={send.error}
         onOtherEmail={() => {
           send.reset();
@@ -100,11 +101,13 @@ export function Login() {
 function Code({
   challenge,
   onResend,
+  isResending,
   resendError,
   onOtherEmail,
 }: {
   challenge: Challenge;
   onResend: () => void;
+  isResending: boolean;
   resendError: Error | null;
   onOtherEmail: () => void;
 }) {
@@ -179,7 +182,7 @@ function Code({
         <button
           type="button"
           onClick={onResend}
-          disabled={wait > 0}
+          disabled={wait > 0 || isResending}
           className={button('quiet', 'tabular-nums')}
         >
           {wait > 0 ? plural(locale, wait, t.login.resendIn) : t.login.resend}

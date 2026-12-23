@@ -4,9 +4,9 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from '@tansta
 import { personalApi } from '@/shared/api/browser';
 import { ApiError, unwrap } from '@/shared/api/error';
 import { getAccount } from '@/shared/api/session';
-import type { Film, MyFilmState } from '@/shared/api/types';
+import type { Film } from '@/shared/api/types';
 import { alone } from '@/shared/lib/alone';
-import { mine, myFilmKey } from '@/shared/lib/use-my-film';
+import { keepMyFilm, mine, myFilmKey } from '@/shared/lib/use-my-film';
 import { useAccount } from '@/shared/lib/use-session';
 import { useI18n } from '@/shared/ui/i18n';
 
@@ -53,12 +53,13 @@ export function useToggleWatchlist() {
           ? unwrap(personalApi.PUT('/api/v1/me/watchlist/{id}', request))
           : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', request)));
 
-        const inWatchlist = (state?: MyFilmState) => state && { ...state, inWatchlist: add };
-        queries.setQueryData<MyFilmState>(myFilmKey(account, filmId), inWatchlist);
+        await keepMyFilm(queries, account, filmId, { inWatchlist: add });
+        const lists = { queryKey: mine(account, 'watchlist') };
+        await queries.cancelQueries(lists);
         if (add) return;
         const without = (list?: { films: Film[] }) =>
           list && { films: list.films.filter(({ id }) => id !== filmId) };
-        queries.setQueriesData({ queryKey: mine(account, 'watchlist') }, without);
+        queries.setQueriesData(lists, without);
       }),
     onSuccess: async (_, { account, filmId }) => {
       const changed = [myFilmKey(account, filmId), mine(account, 'watchlist')];

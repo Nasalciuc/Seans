@@ -1,6 +1,11 @@
 'use client';
 
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import {
+  notifyManager,
+  QueryClient,
+  QueryClientProvider,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { ClientMessages, Locale } from '@/i18n';
 import { ApiError } from '@/shared/api/error';
@@ -12,6 +17,10 @@ import { claimVotes, sendPendingVotes, subscribeToOtherTabs } from '@/shared/lib
 import { I18nProvider } from '@/shared/ui/i18n';
 
 const SEND_AGAIN_MS = 20_000;
+
+// Otherwise the page learns one task later that something is on its way, and a very fast second
+// press comes before the button is disabled.
+notifyManager.setScheduler(queueMicrotask);
 
 const retryAfterOf = (error: unknown) =>
   error instanceof ApiError ? error.retryAfterSeconds : undefined;
@@ -57,14 +66,15 @@ function PendingVotes() {
   const queries = useQueryClient();
   const { mutateAsync } = useSendVote();
 
-  // What another tab has sent is saved by now, and what this one knows about that film is old.
-  useEffect(
-    () =>
-      subscribeToOtherTabs(
-        () => void queries.invalidateQueries({ queryKey: mine(account, 'film') }),
-      ),
-    [account, queries],
-  );
+  // What another tab has sent is saved by now, and what this one knows about that film is old,
+  // or is about to be: an answer still on its way may be from before.
+  useEffect(() => {
+    const films = { queryKey: mine(account, 'film') };
+    return subscribeToOtherTabs(async () => {
+      await queries.cancelQueries(films);
+      await queries.invalidateQueries(films);
+    });
+  }, [account, queries]);
 
   useEffect(() => {
     if (!account) return;
