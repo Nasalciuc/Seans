@@ -7,7 +7,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
  * The refresh token is invisible to scripts and travels only to `/auth/refresh`. The other
  * cookie is readable and holds a mark of the account, which tells one account from another and
  * nothing else. So a visitor's page does not ask for a token it cannot get, and every open page
- * notices when somebody logs out or somebody else logs in.
+ * notices when somebody logs out or somebody else logs in. An access token comes with the same
+ * mark, so it is never taken for somebody else's.
  */
 const REFRESH_COOKIE = 'seans_refresh';
 const MARK_COOKIE = 'seans_session';
@@ -15,7 +16,7 @@ export const REFRESH_PATH = '/auth/refresh';
 
 const shared = (secure: boolean) => ({ secure, sameSite: 'lax' as const });
 
-const markOf = (accountId: string) =>
+export const accountMark = (accountId: string): string =>
   createHash('sha256').update(accountId).digest('base64url').slice(0, 16);
 
 export function setRefreshCookie(
@@ -30,7 +31,7 @@ export function setRefreshCookie(
     expires: expiresAt,
   });
   const mark = { ...shared(secure), path: '/', expires: expiresAt };
-  reply.setCookie(MARK_COOKIE, markOf(accountId), mark);
+  reply.setCookie(MARK_COOKIE, accountMark(accountId), mark);
 }
 
 export function clearRefreshCookie(reply: FastifyReply, secure: boolean): void {

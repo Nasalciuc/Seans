@@ -273,7 +273,8 @@ describe('catalog', () => {
     });
 
     it('shows the programme in order, and only what is inside the window', async () => {
-      const day = (n: number) => new Date(Date.UTC(2027, 5, n, 18));
+      // So far ahead that no film of another test can get in between.
+      const day = (n: number) => new Date(Date.UTC(2099, 5, n, 18));
       await add({ slug: 'program-3' }, day(3));
       await add({ slug: 'program-1' }, day(1));
       await add({ slug: 'program-9' }, day(9));

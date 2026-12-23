@@ -1,5 +1,10 @@
 import { Controller, Delete, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
-import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from '@seans/common/cookie';
+import {
+  accountMark,
+  clearRefreshCookie,
+  readRefreshCookie,
+  setRefreshCookie,
+} from '@seans/common/cookie';
 import { DomainError, forbidden } from '@seans/common/errors';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { CONFIG, type Config } from './config.js';
@@ -21,13 +26,17 @@ export class RefreshController {
   async refresh(
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<{ accessToken: string; expiresAt: string }> {
+  ): Promise<{ accessToken: string; expiresAt: string; account: string }> {
     this.onlyFromOurSite(request);
     try {
       const session = await this.sessions.refresh(readRefreshCookie(request));
       const { accountId, access, refresh } = session;
       if (refresh) setRefreshCookie(reply, { accountId, ...refresh }, this.config.COOKIE_SECURE);
-      return { accessToken: access.token, expiresAt: access.expiresAt.toISOString() };
+      return {
+        accessToken: access.token,
+        expiresAt: access.expiresAt.toISOString(),
+        account: accountMark(accountId),
+      };
     } catch (error) {
       const loggedOut = error instanceof DomainError && error.code === 'UNAUTHENTICATED';
       if (loggedOut) clearRefreshCookie(reply, this.config.COOKIE_SECURE);

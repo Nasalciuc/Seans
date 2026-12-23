@@ -1,6 +1,6 @@
 import { Body, Controller, Headers, HttpCode, Inject, Ip, Post, Res } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { setRefreshCookie } from '@seans/common/cookie';
+import { accountMark, setRefreshCookie } from '@seans/common/cookie';
 import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { loginSchema, otpSentSchema, sendOtpBody, verifyOtpBody } from '../api.js';
@@ -49,6 +49,7 @@ export class AuthController {
     return {
       accessToken: session.accessToken,
       expiresAt: required(session.accessExpiresAt, 'accessExpiresAt').toISOString(),
+      account: accountMark(session.accountId),
       isNewAccount: session.isNewAccount,
     };
   }

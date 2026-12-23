@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
+import { accountMark } from '@seans/common/cookie';
 import { EventBus } from '@seans/common/events';
 import { createGrpcClient, type GrpcClient, type Identity } from '@seans/common/grpc';
 import { createRedis, type Redis } from '@seans/common/redis';
@@ -210,8 +211,9 @@ describe('auth', () => {
       const { refreshToken, identity } = await login();
       const response = await refresh(refreshToken);
       expect(response.status).toBe(200);
-      const { accessToken } = (await response.json()) as { accessToken: string };
-      expect(accessTokens.verify(accessToken)).toMatchObject(identity);
+      const { accessToken, account } = (await response.json()) as Record<string, string>;
+      expect(accessTokens.verify(accessToken ?? '')).toMatchObject(identity);
+      expect(account).toBe(accountMark(identity.accountId));
       expect(newRefreshToken(response)).toBeUndefined();
       expect(response.headers.get('cache-control')).toBe('private, no-store');
     });
