@@ -57,7 +57,6 @@ export function Poster({ title, slug, posterUrl, art, children, eager = false, c
   return (
     <div
       style={colours}
-      aria-hidden="true"
       className={clsx(
         '@container relative isolate flex aspect-2/3 w-full flex-col justify-end overflow-hidden',
         'bg-(--art-paper) text-(--art-ink)',
@@ -70,7 +69,9 @@ export function Poster({ title, slug, posterUrl, art, children, eager = false, c
           {children}
         </div>
       )}
+      {/* Every place that shows a poster also says the title in words. */}
       <span
+        aria-hidden="true"
         style={{ fontSize: `${size.toFixed(2)}cqw` }}
         className="relative p-[7cqw] font-display leading-[1.04] font-extrabold uppercase [font-kerning:none]"
       >

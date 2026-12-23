@@ -5,6 +5,7 @@ import { personalApi } from '@/shared/api/browser';
 import { ApiError, unwrap } from '@/shared/api/error';
 import { getAccount } from '@/shared/api/session';
 import type { Film, MyFilmState } from '@/shared/api/types';
+import { alone } from '@/shared/lib/alone';
 import { mine, myFilmKey } from '@/shared/lib/use-my-film';
 import { useAccount } from '@/shared/lib/use-session';
 import { useI18n } from '@/shared/ui/i18n';
@@ -16,6 +17,8 @@ interface Toggle {
 }
 
 const TOGGLE = 'toggle-watchlist';
+/** The next change waits for this one, in every tab. */
+const TIMEOUT_MS = 20_000;
 
 export function useWatchlist() {
   const { locale } = useI18n();
@@ -37,16 +40,21 @@ export function useToggleWatchlist() {
   const queries = useQueryClient();
   return useMutation({
     mutationKey: [TOGGLE, useAccount()],
-    // One at a time and in order, so the last press is also the last to arrive.
+    // The order inside this tab, also in a browser without locks.
     scope: { id: TOGGLE },
-    mutationFn: ({ account, filmId, add }: Toggle) => {
-      // It may have waited behind another one, and the person may have left.
-      if (getAccount() !== account) throw new ApiError(401, 'login_required');
-      const params = { params: { path: { id: filmId } } };
-      return add
-        ? unwrap(personalApi.PUT('/api/v1/me/watchlist/{id}', params))
-        : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', params));
-    },
+    // One at a time in all tabs, so the last press is also the last to arrive.
+    mutationFn: ({ account, filmId, add }: Toggle) =>
+      alone('watchlist', async () => {
+        // It may have waited behind another one, and the person may have left.
+        if (getAccount() !== account) throw new ApiError(401, 'login_required');
+        const request = {
+          params: { path: { id: filmId } },
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        };
+        await (add
+          ? unwrap(personalApi.PUT('/api/v1/me/watchlist/{id}', request))
+          : unwrap(personalApi.DELETE('/api/v1/me/watchlist/{id}', request)));
+      }),
     onSuccess: async (_, { account, filmId, add }) => {
       const film = myFilmKey(account, filmId);
       const lists = mine(account, 'watchlist');

@@ -112,7 +112,7 @@ export function Browser({ genre, first }: { genre?: string; first: FilmPage }) {
           </button>
         </Empty>
       )}
-      {films.isSuccess && list.length === 0 && (
+      {films.isSuccess && !films.isPlaceholderData && list.length === 0 && (
         <Empty title={t.catalogue.empty} text={t.catalogue.emptyText}>
           <button
             type="button"
