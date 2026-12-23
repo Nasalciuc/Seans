@@ -194,7 +194,7 @@ export const myFilmStateSchema = z
 
 /* --------------------------------------------------------------- admin -- */
 
-export const importBody = z.object({ tmdbIds: z.array(z.int().positive()).min(1).max(20) });
+export const importBody = z.object({ tmdbIds: z.array(z.int32().positive()).min(1).max(20) });
 
 export const importResultSchema = z
   .object({

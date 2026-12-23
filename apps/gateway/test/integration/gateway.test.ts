@@ -160,6 +160,15 @@ describe('gateway', () => {
       expect((await send('POST', path, {}, bearer())).status).toBe(403);
       expect((await send('POST', path, {}, bearer('admin'))).status).toBe(204);
     });
+
+    it('refuses the number of a film that the services could not even be asked about', async () => {
+      const tmdbIds = [603, 2 ** 31];
+      const response = await send('POST', '/admin/films/import', { tmdbIds }, bearer('admin'));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: { code: 'invalid_request', details: { field: 'tmdbIds.1' } },
+      });
+    });
   });
 
   describe('film page', () => {
