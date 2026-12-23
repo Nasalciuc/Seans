@@ -1,8 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Runs against a site that is already up: `pnpm start`. A run asks for about 15 login codes and
- * one address gets 30 in ten minutes, so the third run in a row has to wait.
+ * Runs against a site that is already up: `pnpm start`. A run asks for almost 20 login codes and
+ * one address gets 30 in ten minutes, so the next run has to wait that long.
  */
 export default defineConfig({
   testDir: 'specs',

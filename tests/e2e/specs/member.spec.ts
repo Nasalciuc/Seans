@@ -119,41 +119,44 @@ test('an answer from before the vote does not bring the old one back', async ({ 
 test('a review is written, shown as text, changed and deleted', async ({ page }) => {
   await page.goto('/ro/intra?dupa=/ro/film/wing-it');
   await login(page);
+  // Another try finds the review of the one before it, which failed.
+  const mark = crypto.randomUUID();
   const attack = '<img src=x onerror="document.title=\'spart\'"> și <script>alert(1)</script>';
-  const text = `Scurt și vesel, cu un final bun. ${attack}`;
+  const text = `Scurt și vesel, cu un final bun. ${mark} ${attack}`;
+  const listed = (words: string) =>
+    page.getByRole('main').getByRole('listitem').filter({ hasText: words });
 
   await page.getByRole('button', { name: 'Scrie o recenzie' }).click();
   await page.getByLabel('Recenzia ta').fill('Prea scurt');
   await expect(page.getByRole('button', { name: 'Publică recenzia' })).toBeDisabled();
   await page.getByLabel('Recenzia ta').fill(text);
   await page.getByRole('button', { name: 'Publică recenzia' }).click();
-  await expect(
-    page.getByRole('main').getByRole('listitem').filter({ hasText: text }),
-  ).toBeVisible();
+  await expect(listed(text)).toBeVisible();
 
   // The page made for everyone carries it too, and nothing in it runs.
   await expect
-    .poll(
-      async () =>
-        (await (await page.request.get('/ro/film/wing-it')).text()).includes('Scurt și vesel'),
-      {
-        timeout: 45_000,
-        intervals: [2000],
-      },
-    )
+    .poll(async () => (await (await page.request.get('/ro/film/wing-it')).text()).includes(mark), {
+      timeout: 45_000,
+      intervals: [2000],
+    })
     .toBe(true);
   await page.reload();
-  await expect(
-    page.getByRole('main').getByRole('listitem').filter({ hasText: text }),
-  ).toBeVisible();
+  await expect(listed(text)).toBeVisible();
   await expect(page).toHaveTitle(/^Din mers!/);
 
+  const changed = `La a doua vedere, finalul e și mai bun. ${mark}`;
   await page.getByRole('button', { name: 'Schimbă recenzia' }).click();
+  await page.getByLabel('Recenzia ta').fill(changed);
+  await page.getByRole('button', { name: 'Salvează schimbările' }).click();
+  await expect(listed(changed)).toBeVisible();
+  await expect(listed(text)).toHaveCount(0);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Schimbă recenzia' }).click();
+  await expect(page.getByLabel('Recenzia ta')).toHaveValue(changed);
   await page.getByRole('button', { name: 'Șterge recenzia' }).click();
   await expect(page.getByRole('button', { name: 'Scrie o recenzie' })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: text })).toHaveCount(
-    0,
-  );
+  await expect(listed(mark)).toHaveCount(0);
 });
 test.describe.configure({ timeout: 75_000 });
 
@@ -294,23 +297,44 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
   await expect(page.getByText('Ca să-ți vezi contul, intră mai întâi.')).toBeVisible();
 });
 
-test('another code is asked for once, however fast the button is pressed', async ({ page }) => {
+test('checks a code or asks for another, one at a time and once', async ({ page, problems }) => {
   await page.clock.install();
   await page.goto('/ro/intra');
   await page.getByLabel('Adresa de email').fill(newEmail());
   await page.getByRole('button', { name: 'Trimite codul' }).click();
-  await expect(page.getByLabel('Codul din email')).toBeVisible();
-  await page.clock.fastForward('01:05');
-
+  const code = page.getByLabel('Codul din email');
+  await expect(code).toBeVisible();
   // Only the clock of the page has moved. The server would still say no, so it is not asked.
+  await page.clock.fastForward('01:05');
+  const another = page.getByRole('button', { name: 'Trimite alt cod' });
+  await expect(another).toBeEnabled();
+
+  const [checked, sent] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  await page.route('**/api/v1/auth/verify', async (route) => {
+    await checked.promise;
+    await route.fulfill({
+      status: 400,
+      json: { error: { code: 'otp_wrong', details: { attemptsLeft: 4 } } },
+    });
+  });
+  await code.fill('123456');
+  await expect(another).toBeDisabled();
+  checked.resolve();
+  await expect(another).toBeEnabled();
+  await expect(code).toBeFocused();
+  await expectProblem(problems, /status of 400 .*\/auth\/verify$/);
+
   let asked = 0;
   await page.route('**/api/v1/auth/otp', async (route) => {
     asked += 1;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sent.promise;
     await route.fulfill({ json: { challengeId: crypto.randomUUID(), resendAfterSeconds: 60 } });
   });
-  await page.getByRole('button', { name: 'Trimite alt cod' }).dblclick();
+  await another.dblclick();
+  await expect(code).toBeDisabled();
+  sent.resolve();
   await expect(page.getByRole('button', { name: /^Alt cod peste/ })).toBeDisabled();
+  await expect(code).toBeFocused();
   expect(asked).toBe(1);
 });
 
