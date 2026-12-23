@@ -20,22 +20,34 @@ const PAGES = [
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+/** With the lights on and off. */
+async function expectNoBarriers(page: Page): Promise<void> {
+  for (const theme of ['foaier', 'sala']) {
+    await page.evaluate((name) => {
+      document.documentElement.dataset.theme = name;
+    }, theme);
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    const summary = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' | ')}`);
+    expect(summary, theme).toEqual([]);
+  }
+}
+
 for (const path of PAGES) {
   test(`${path} fits the screen and can be used by everyone`, async ({ page }) => {
     await page.goto(path, { waitUntil: 'networkidle' });
     expect(await overflow(page)).toBe(0);
-
-    for (const theme of ['foaier', 'sala']) {
-      await page.evaluate((name) => {
-        document.documentElement.dataset.theme = name;
-      }, theme);
-      const { violations } = await new AxeBuilder({ page }).analyze();
-      const summary = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' | ')}`);
-      expect(summary, theme).toEqual([]);
-    }
+    await expectNoBarriers(page);
 
     // The narrowest phone, or a laptop on which the text was made four times larger.
     await page.setViewportSize({ width: 320, height: 640 });
     await expect.poll(() => overflow(page)).toBe(0);
   });
 }
+
+test('so does the page of a film in the minute it comes out', async ({ page }) => {
+  // For this page it is next year, and the premiere it was waiting for has just begun.
+  await page.clock.setFixedTime(Date.now() + 365 * 24 * 60 * 60 * 1000);
+  await page.goto('/ro/film/gradina-de-noapte');
+  await expect(page.getByText('A apărut chiar acum')).toBeVisible();
+  await expectNoBarriers(page);
+});

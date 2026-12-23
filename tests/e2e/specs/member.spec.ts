@@ -83,6 +83,39 @@ test('a vote in one tab shows in the other, and the later one stays', async ({ p
   }
 });
 
+test('an answer from before the vote does not bring the old one back', async ({ page }) => {
+  await page.goto('/ro/intra?dupa=/ro/film/charge');
+  await login(page);
+  const seat = page.getByRole('radio', { name: /^7,/ });
+  await expect(seat).not.toBeChecked();
+
+  // The first answer about this person and this film stays on the road until the vote is saved.
+  let letItArrive = () => {};
+  const road = new Promise<void>((resolve) => {
+    letItArrive = resolve;
+  });
+  await page.route(
+    '**/api/v1/me/films/*',
+    async (route) => {
+      const response = await route.fetch();
+      await road;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const asked = page.waitForRequest(/\/me\/films\//);
+  await page.reload();
+  const late = (await asked).response();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/vote') && r.status() === 200);
+  await seat.click();
+  await saved;
+  letItArrive();
+  await (await late)?.finished();
+  await expect(seat).toBeChecked();
+  await page.reload();
+  await expect(seat).toBeChecked();
+});
+
 test('a review is written, shown as text, changed and deleted', async ({ page }) => {
   await page.goto('/ro/intra?dupa=/ro/film/wing-it');
   await login(page);
@@ -259,6 +292,26 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
   await expect(page.getByRole('link', { name: 'Intră în cont' })).toBeVisible();
   await page.goto('/ro/cont');
   await expect(page.getByText('Ca să-ți vezi contul, intră mai întâi.')).toBeVisible();
+});
+
+test('another code is asked for once, however fast the button is pressed', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/ro/intra');
+  await page.getByLabel('Adresa de email').fill(newEmail());
+  await page.getByRole('button', { name: 'Trimite codul' }).click();
+  await expect(page.getByLabel('Codul din email')).toBeVisible();
+  await page.clock.fastForward('01:05');
+
+  // Only the clock of the page has moved. The server would still say no, so it is not asked.
+  let asked = 0;
+  await page.route('**/api/v1/auth/otp', async (route) => {
+    asked += 1;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fulfill({ json: { challengeId: crypto.randomUUID(), resendAfterSeconds: 60 } });
+  });
+  await page.getByRole('button', { name: 'Trimite alt cod' }).dblclick();
+  await expect(page.getByRole('button', { name: /^Alt cod peste/ })).toBeDisabled();
+  expect(asked).toBe(1);
 });
 
 test('a wrong code says how many tries are left', async ({ page, problems }) => {
