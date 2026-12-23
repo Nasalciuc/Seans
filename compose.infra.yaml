@@ -42,7 +42,9 @@ services:
   rabbitmq:
     image: rabbitmq:4.3.8
     hostname: rabbitmq
-    ports: ["127.0.0.1:5672:5672"]
+    # What is in the queues: http://localhost:15672, as guest with the password guest.
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    configs: [{ source: rabbitmq_plugins, target: /etc/rabbitmq/enabled_plugins }]
     volumes: ["rabbitmq:/var/lib/rabbitmq"]
     healthcheck:
       {
@@ -57,6 +59,10 @@ services:
     image: axllent/mailpit:v1.35.1
     # http://localhost:8026
     ports: ["127.0.0.1:1025:1025", "127.0.0.1:8026:8025"]
+
+configs:
+  # Tests ask it for an empty broker of their own, so they do not touch the queues of `pnpm dev`.
+  rabbitmq_plugins: { content: "[rabbitmq_management]." }
 
 volumes:
   postgres:

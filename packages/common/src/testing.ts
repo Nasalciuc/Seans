@@ -1,11 +1,10 @@
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
 import * as grpc from '@grpc/grpc-js';
 import { type Channel, connect } from 'amqplib';
 import { Client } from 'pg';
 import { runMigrations } from './db.js';
 import { DomainError } from './errors.js';
-import { RETRY_DELAYS_MS } from './events.js';
 import { type GrpcHandlers, type GrpcService, toGrpcStatus } from './grpc.js';
 import { createLogger } from './logger.js';
 
@@ -14,6 +13,7 @@ export const testUrls = {
   postgres: process.env.TEST_POSTGRES_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/postgres',
   redis: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6379/15',
   rabbitmq: process.env.TEST_RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
+  rabbitmqAdmin: process.env.TEST_RABBITMQ_ADMIN_URL ?? 'http://127.0.0.1:15672',
   mailpit: process.env.TEST_MAILPIT_URL ?? 'http://127.0.0.1:8026',
 };
 
@@ -46,9 +46,27 @@ export async function createTestDatabase(migrationsFolder?: string) {
   return { url: url.href, drop: () => admin(`DROP DATABASE ${name} WITH (FORCE)`) };
 }
 
-/** What a service never does: looks into queues and deletes them. */
-export async function withBroker<T>(work: (channel: Channel) => Promise<T>): Promise<T> {
-  const connection = await connect(testUrls.rabbitmq);
+/** A broker with nothing in it, whatever else runs on this server; `drop` removes it. */
+export async function createTestBroker() {
+  const url = new URL(testUrls.rabbitmq);
+  url.pathname = `/${uniqueName('test')}`;
+  const admin = async (method: 'PUT' | 'DELETE') => {
+    const response = await fetch(`${testUrls.rabbitmqAdmin}/api/vhosts${url.pathname}`, {
+      method,
+      headers: { authorization: `Basic ${btoa(`${url.username}:${url.password}`)}` },
+    });
+    if (!response.ok) throw new Error(`the broker answered ${response.status}`);
+  };
+  await admin('PUT');
+  return { url: url.href, drop: () => admin('DELETE') };
+}
+
+/** What a service never does: looks into the queues of others. */
+export async function withBroker<T>(
+  url: string,
+  work: (channel: Channel) => Promise<T>,
+): Promise<T> {
+  const connection = await connect(url);
   try {
     return await work(await connection.createChannel());
   } finally {
@@ -56,23 +74,22 @@ export async function withBroker<T>(work: (channel: Channel) => Promise<T>): Pro
   }
 }
 
-/** Removes everything the bus of a service has created, except the exchange. */
-export const deleteQueues = (service: string) =>
-  withBroker(async (channel) => {
-    const retries = RETRY_DELAYS_MS.map((_, attempt) => `${service}.retry.${attempt + 1}`);
-    for (const queue of [service, `${service}.dlq`, ...retries]) await channel.deleteQueue(queue);
+const canListen = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const server = createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, () => server.close(() => resolve(true)));
   });
 
-/** A port nobody listens on, for services that must be told theirs. */
-export const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
-    });
-  });
+let nextPort = randomInt(20_000, 30_000);
+/**
+ * A port nobody listens on, for services that must be told theirs. None is given twice, and none
+ * is of those the system gives to outgoing connections, which could take it in the meantime.
+ */
+export async function freePort(): Promise<number> {
+  const port = nextPort++;
+  return (await canListen(port)) ? port : freePort();
+}
 
 export function createTestKeys() {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');

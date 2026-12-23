@@ -8,7 +8,7 @@ import "google/protobuf/timestamp.proto";
 // so they can be read in its console. The routing key is the event type.
 //
 //   auth.otp.requested       auth     -> notification
-//   catalog.film.published   catalog  -> playback (from F3)
+//   catalog.film.published   catalog  -> rating, and playback (from F3)
 //   rating.film.updated      rating   -> catalog
 
 message OtpRequested {
