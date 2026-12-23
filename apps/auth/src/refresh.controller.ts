@@ -24,10 +24,9 @@ export class RefreshController {
   ): Promise<{ accessToken: string; expiresAt: string }> {
     this.onlyFromOurSite(request);
     try {
-      const { access, refresh } = await this.sessions.refresh(readRefreshCookie(request));
-      if (refresh) {
-        setRefreshCookie(reply, refresh.token, refresh.expiresAt, this.config.COOKIE_SECURE);
-      }
+      const session = await this.sessions.refresh(readRefreshCookie(request));
+      const { accountId, access, refresh } = session;
+      if (refresh) setRefreshCookie(reply, { accountId, ...refresh }, this.config.COOKIE_SECURE);
       return { accessToken: access.token, expiresAt: access.expiresAt.toISOString() };
     } catch (error) {
       const loggedOut = error instanceof DomainError && error.code === 'UNAUTHENTICATED';
@@ -44,8 +43,9 @@ export class RefreshController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<void> {
     this.onlyFromOurSite(request);
-    clearRefreshCookie(reply, this.config.COOKIE_SECURE);
     await this.sessions.logout(readRefreshCookie(request));
+    // Only now. If closing failed, the browser still needs the cookie to try again.
+    clearRefreshCookie(reply, this.config.COOKIE_SECURE);
   }
 
   /** The cookie is attached by the browser, whoever asks. The Origin header says who asked. */

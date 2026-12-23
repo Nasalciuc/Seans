@@ -1,13 +1,18 @@
+import { type AddressInfo, connect, createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus } from '@seans/common/events';
+import { eventsConsumed } from '@seans/common/metrics';
 import { createService } from '@seans/common/service';
 import {
   createTestDatabase,
+  deleteQueues,
   eventually,
   testLogger,
   testUrls,
   uniqueName,
 } from '@seans/common/testing';
+import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readConfig } from '../../src/config.js';
 import { serviceOptions } from '../../src/notification.module.js';
@@ -23,27 +28,54 @@ const inboxOf = async (email: string): Promise<Message[]> => {
   return ((await response.json()) as { messages: Message[] }).messages;
 };
 
+/** The road to the real mail server, with accidents when a test wants them. */
+const road = { hangUps: 0, delayMs: 0 };
+const smtp = createServer((socket) => {
+  socket.on('error', () => {});
+  if (road.hangUps > 0) {
+    road.hangUps -= 1;
+    socket.destroy();
+    return;
+  }
+  const real = new URL(process.env.TEST_SMTP_URL ?? 'smtp://127.0.0.1:1025');
+  const server = connect(Number(real.port), real.hostname).on('error', () => socket.destroy());
+  setTimeout(() => socket.pipe(server).pipe(socket), road.delayMs);
+});
+
 describe('notification', () => {
   const sender = new EventBus(testUrls.rabbitmq, uniqueName('sender'), testLogger);
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
+  let db: Client;
   let app: INestApplicationContext;
 
-  beforeAll(async () => {
-    database = await createTestDatabase(new URL('../../drizzle', import.meta.url).pathname);
+  const start = async () => {
     const config = readConfig({
       DATABASE_URL: database.url,
       RABBITMQ_URL: testUrls.rabbitmq,
-      SMTP_URL: process.env.TEST_SMTP_URL ?? 'smtp://127.0.0.1:1025',
+      SMTP_URL: `smtp://127.0.0.1:${(smtp.address() as AddressInfo).port}`,
       MAIL_FROM: 'Seans <no-reply@seans.test>',
     });
     app = await createService(serviceOptions(config, testLogger));
+  };
+
+  beforeAll(async () => {
+    await deleteQueues('notification');
+    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
+    db = new Client({ connectionString: database.url });
+    await db.connect();
+    await new Promise<void>((resolve) => smtp.listen(0, '127.0.0.1', resolve));
+    await start();
   });
   afterAll(async () => {
     await app?.close();
     await sender.close();
+    await deleteQueues('notification');
+    smtp.close();
+    await db.end();
     await database.drop();
   });
 
+  const newEmail = () => `${uniqueName('ana')}@seans.test`;
   const request = (email: string, locale: string, expiresInMs = 60_000) => ({
     email,
     code: '048215',
@@ -51,34 +83,86 @@ describe('notification', () => {
     expiresAt: new Date(Date.now() + expiresInMs),
   });
 
+  /** How many times the service has finished with an event in this way. */
+  const finished = async (outcome: 'ok' | 'retried') => {
+    const { values } = await eventsConsumed.get();
+    const found = values.find(({ labels }) => 'outcome' in labels && labels.outcome === outcome);
+    return found?.value ?? 0;
+  };
+  /** Sends the same event a number of times, and waits until the service is done with all of them. */
+  const deliver = async (data: ReturnType<typeof request>, times = 1, id = crypto.randomUUID()) => {
+    const before = await finished('ok');
+    const copies = Array.from({ length: times }, () =>
+      sender.publish('auth.otp.requested', data, { id }),
+    );
+    await Promise.all(copies);
+    await eventually(async () => expect(await finished('ok')).toBe(before + times));
+    return id;
+  };
+
   it.each([
     ['ro', '048215 e codul tău pentru Seans'],
     ['ru', '048215 — ваш код для Seans'],
   ])('sends the code in %s', async (locale, subject) => {
-    const email = `${uniqueName('ana')}@seans.test`;
-    await sender.publish('auth.otp.requested', request(email, locale));
-    const [message] = await eventually(async () => {
-      const messages = await inboxOf(email);
-      expect(messages).toHaveLength(1);
-      return messages;
-    });
-    expect(message?.Subject).toBe(subject);
+    const email = newEmail();
+    await deliver(request(email, locale));
+    expect(await inboxOf(email)).toMatchObject([{ Subject: subject }]);
   });
 
-  it('sends one email for an event delivered twice', async () => {
-    const email = `${uniqueName('ana')}@seans.test`;
+  it('sends one email for an event delivered twice, one after another or at once', async () => {
+    const email = newEmail();
+    const id = await deliver(request(email, 'ro'), 5);
+    expect(await inboxOf(email)).toHaveLength(1);
+    await deliver(request(email, 'ro'), 1, id);
+    expect(await inboxOf(email)).toHaveLength(1);
+  });
+
+  it('leaves an email to the instance that is sending it, for a while', async () => {
+    const email = newEmail();
     const id = crypto.randomUUID();
-    await sender.publish('auth.otp.requested', request(email, 'ro'), { id });
-    await eventually(async () => expect(await inboxOf(email)).toHaveLength(1));
-    await sender.publish('auth.otp.requested', request(email, 'ro'), { id });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await db.query(
+      `INSERT INTO deliveries (event_id, channel, template, claimed_until)
+       VALUES ($1, 'email', 'otp', now() + interval '500 milliseconds')`,
+      [id],
+    );
+    const retried = await finished('retried');
+    const delivered = deliver(request(email, 'ro'), 1, id);
+    await eventually(async () => expect(await finished('retried')).toBe(retried + 1));
+    expect(await inboxOf(email)).toHaveLength(0);
+    // That instance never came back, so we send it.
+    await delivered;
+    expect(await inboxOf(email)).toHaveLength(1);
+  });
+
+  it('tries again soon after the mail server hung up', async () => {
+    const email = newEmail();
+    road.hangUps = 1;
+    await deliver(request(email, 'ro'));
     expect(await inboxOf(email)).toHaveLength(1);
   });
 
   it('does not send a code that has already expired', async () => {
-    const email = `${uniqueName('ana')}@seans.test`;
-    await sender.publish('auth.otp.requested', request(email, 'ro', -1000));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    const email = newEmail();
+    const id = await deliver(request(email, 'ro', -1000));
     expect(await inboxOf(email)).toHaveLength(0);
+    const { rows } = await db.query('SELECT sent_at FROM deliveries WHERE event_id = $1', [id]);
+    expect(rows).toEqual([{ sent_at: null }]);
+  });
+
+  it('finishes the email it is sending before it stops, so nobody gets it again', async () => {
+    const email = newEmail();
+    road.delayMs = 300;
+    const id = crypto.randomUUID();
+    await sender.publish('auth.otp.requested', request(email, 'ro'), { id });
+    const claimed = () => db.query('SELECT FROM deliveries WHERE event_id = $1', [id]);
+    await eventually(async () => expect((await claimed()).rowCount).toBe(1));
+    await app.close();
+    road.delayMs = 0;
+    const { rows } = await db.query('SELECT sent_at FROM deliveries WHERE event_id = $1', [id]);
+    expect(rows[0].sent_at).not.toBeNull();
+
+    await start();
+    await deliver(request(email, 'ro'), 1, id);
+    expect(await inboxOf(email)).toHaveLength(1);
   });
 });

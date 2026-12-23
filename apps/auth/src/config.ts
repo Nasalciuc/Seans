@@ -23,7 +23,7 @@ const schema = z.object({
   REFRESH_TTL_SECONDS: seconds(30 * DAY),
   ROTATE_AFTER_SECONDS: seconds(DAY),
 
-  ADMIN_EMAILS: csv().transform((emails) => emails.map((email) => email.toLowerCase())),
+  ADMIN_EMAILS: csv().transform((emails) => [...new Set(emails.map((e) => e.toLowerCase()))]),
   /** The only site allowed to use the refresh cookie. */
   WEB_ORIGIN: z.url(),
   COOKIE_SECURE: z.stringbool().default(true),

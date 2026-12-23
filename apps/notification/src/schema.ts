@@ -8,6 +8,8 @@ export const deliveries = pgTable(
     channel: text().notNull(),
     template: text().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Someone is sending it, and has until then. */
+    claimedUntil: timestamp({ withTimezone: true }),
     sentAt: timestamp({ withTimezone: true }),
   },
   (table) => [

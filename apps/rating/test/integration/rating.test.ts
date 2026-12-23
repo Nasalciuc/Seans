@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus, type EventEnvelope } from '@seans/common/events';
 import { createGrpcClient, type GrpcClient } from '@seans/common/grpc';
 import { createService } from '@seans/common/service';
 import {
   createTestDatabase,
+  deleteQueues,
   eventually,
   type FakeHandlers,
   freePort,
@@ -47,7 +49,8 @@ const film = (id: string): Film => ({
 });
 
 describe('rating', () => {
-  const bus = new EventBus(testUrls.rabbitmq, uniqueName('catalog'), testLogger);
+  const catalogName = uniqueName('catalog');
+  const bus = new EventBus(testUrls.rabbitmq, catalogName, testLogger);
   const announced: EventEnvelope<'rating.film.updated'>[] = [];
   const missing = new Set<string>();
   const releases = new Map<string, Date>();
@@ -69,7 +72,8 @@ describe('rating', () => {
   let rating: GrpcClient<typeof RatingServiceService>;
 
   beforeAll(async () => {
-    database = await createTestDatabase(new URL('../../drizzle', import.meta.url).pathname);
+    await deleteQueues('rating');
+    database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
     sql = new Client({ connectionString: database.url });
     await sql.connect();
     fake = await startFakeService(CatalogServiceService, catalog);
@@ -92,6 +96,7 @@ describe('rating', () => {
     rating?.close();
     await app?.close();
     await bus.close();
+    for (const service of ['rating', catalogName]) await deleteQueues(service);
     fake.stop();
     await sql.end();
     await database.drop();
@@ -115,17 +120,24 @@ describe('rating', () => {
       const adders = [1, 2, 3].map(async () => {
         while (voting) await votes.addUp();
       });
-      await Promise.all(
-        Array.from({ length: 100 }, async (_, lane) => {
-          for (let i = lane; i < clicks.length; i += 100) {
-            const click = clicks[i];
-            if (click) await rating.putVote({ filmId, value: click.value }, click.who);
-          }
-        }),
-      );
-      voting = false;
-      await Promise.all(adders);
-      await votes.addUp();
+      try {
+        await Promise.all(
+          Array.from({ length: 100 }, async (_, lane) => {
+            for (let i = lane; i < clicks.length; i += 100) {
+              const click = clicks[i];
+              if (click) await rating.putVote({ filmId, value: click.value }, click.who);
+            }
+          }),
+        );
+      } finally {
+        voting = false;
+        await Promise.all(adders);
+      }
+      // The service adds up on its own as well, and may be in the middle of it.
+      await eventually(async () => {
+        await votes.addUp();
+        expect((await statsOf(filmId))?.votes).toBe(5000);
+      });
       const seconds = (Date.now() - started) / 1000;
 
       const { rows } = await sql.query(
@@ -137,7 +149,6 @@ describe('rating', () => {
         (_, i) => rows.find((r) => r.value === i + 1)?.n ?? 0,
       );
       const stats = await statsOf(filmId);
-      expect(stats?.votes).toBe(5000);
       expect(stats?.histogram).toEqual(truth);
       const sum = truth.reduce((total, n, i) => total + n * (i + 1), 0);
       expect(stats?.average).toBeCloseTo(sum / 5000, 10);
@@ -203,6 +214,29 @@ describe('rating', () => {
       expect(last?.weighted).toBeCloseTo((6 * 10 + 65) / 16, 10);
     }, 15_000);
 
+    it('announces again what nobody confirmed, and what changed in the meantime', async () => {
+      // What is left when an instance stops between taking a rating and announcing it, and when
+      // new votes were added up while an older total was on its way.
+      const [abandoned, overtaken] = [crypto.randomUUID(), crypto.randomUUID()];
+      await sql.query(
+        `INSERT INTO film_stats (film_id, votes, sum, histogram, changed_at, announced_at,
+           version, announced_version)
+         SELECT id, 2, 14, '{0,0,0,0,0,0,2,0,0,0}', now() - interval '1 second', now(), version, version - 1
+         FROM (VALUES ($1::uuid, 1), ($2::uuid, 7)) AS left_behind (id, version)`,
+        [abandoned, overtaken],
+      );
+      const heard = () => announced.map((event) => event.data.filmId);
+      await eventually(
+        async () => expect(heard()).toEqual(expect.arrayContaining([abandoned, overtaken])),
+        9000,
+      );
+      const { rows } = await sql.query(
+        'SELECT FROM film_stats WHERE film_id = ANY($1) AND announced_version = version',
+        [[abandoned, overtaken]],
+      );
+      expect(rows).toHaveLength(2);
+    }, 10_000);
+
     it('needs a film that exists, and asks the catalogue about it once', async () => {
       const [filmId, ghost] = [crypto.randomUUID(), crypto.randomUUID()];
       missing.add(ghost);
@@ -224,6 +258,35 @@ describe('rating', () => {
       await expect(rating.putReview({ filmId, body }, ana)).rejects.toMatchObject(early);
       await expect(rating.addToWatchlist({ filmId }, ana)).resolves.toBeDefined();
       await eventually(() => rating.putVote({ filmId, value: 10 }, ana));
+    });
+
+    it('follows a release that is put off, whatever order the news comes in', async () => {
+      const filmId = crypto.randomUUID();
+      const ana = person();
+      const soon = new Date(Date.now() + 1000);
+      const tomorrow = new Date(Date.now() + 24 * HOUR_MS);
+      releases.set(filmId, soon);
+      await rating.addToWatchlist({ filmId }, ana);
+
+      const announce = (releaseAt: Date, secondsAgo: number) =>
+        bus.publish(
+          'catalog.film.published',
+          { filmId, slug: 'film', releaseAt },
+          { occurredAt: new Date(Date.now() - secondsAgo * 1000) },
+        );
+      await announce(tomorrow, 5);
+      await announce(soon, 60);
+      await eventually(async () => {
+        const { rows } = await sql.query('SELECT release_at FROM films WHERE film_id = $1', [
+          filmId,
+        ]);
+        expect(rows).toEqual([{ release_at: tomorrow }]);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await expect(rating.putVote({ filmId, value: 10 }, ana)).rejects.toMatchObject({
+        reason: 'film_not_released',
+        details: { releaseAt: tomorrow.toISOString() },
+      });
     });
 
     it.each([0, 11, 5.5])('refuses %d', async (value) => {
@@ -275,6 +338,25 @@ describe('rating', () => {
     expect((await rating.getMyFilmState({ filmId: first }, ana)).inWatchlist).toBe(true);
     await rating.removeFromWatchlist({ filmId: first }, ana);
     expect((await rating.listWatchlist({}, ana)).filmIds).toEqual([second]);
+  });
+
+  it('never takes more films than the list can show, and never refuses one it has', async () => {
+    const ana = person();
+    await sql.query(
+      `INSERT INTO watchlist (account_id, film_id)
+       SELECT $1, gen_random_uuid() FROM generate_series(1, 499)`,
+      [ana.identity.accountId],
+    );
+    const films = Array.from({ length: 8 }, () => crypto.randomUUID());
+    const answers = await Promise.allSettled(
+      films.map((filmId) => rating.addToWatchlist({ filmId }, ana)),
+    );
+    const refused = answers.flatMap((a) => (a.status === 'rejected' ? [a.reason.reason] : []));
+    expect(refused).toEqual(Array(7).fill('watchlist_full'));
+    expect((await rating.listWatchlist({}, ana)).filmIds).toHaveLength(500);
+
+    const added = films[answers.findIndex((a) => a.status === 'fulfilled')] ?? '';
+    await expect(rating.addToWatchlist({ filmId: added }, ana)).resolves.toBeDefined();
   });
 
   // Last: it stops the catalogue.

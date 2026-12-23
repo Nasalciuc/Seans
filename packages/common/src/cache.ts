@@ -2,10 +2,23 @@ import type { Redis } from 'ioredis';
 import type { Logger } from './logger.js';
 import { cacheRequests } from './metrics.js';
 
+/** A value after a trip through JSON: dates come back as text, and big integers cannot go. */
+export type Stored<T> = T extends bigint
+  ? never
+  : T extends Date
+    ? string
+    : T extends (infer Item)[]
+      ? Stored<Item>[]
+      : T extends object
+        ? { [K in keyof T]: Stored<T[K]> }
+        : T;
+
 interface Entry<T> {
-  value: T;
+  value: Stored<T>;
   /** After this moment the value is still served, but someone goes to fetch a new one. */
   freshUntil: number;
+  /** The mark that was in place when the value started to load. */
+  mark: string;
 }
 
 export interface CachePolicy {
@@ -14,18 +27,27 @@ export interface CachePolicy {
   missingTtlSeconds?: number;
   /** How long an old value may be served while it is refreshed. */
   staleSeconds: number;
+  /** Values forgotten together, under this name. Without it, each one goes by its own key. */
+  group?: string;
 }
 
-const REFRESH_LOCK_MS = 5000;
+/** Longer than any load: the database gives up after 2 seconds of waiting and 2 of work. */
+const REFRESH_LOCK_MS = 10_000;
+/** Longer than any value is kept, so nothing old outlives the mark that made it invalid. */
+const MARK_SECONDS = 24 * 60 * 60;
 
 /** One second, give or take 10%. */
 const jitterMs = () => 900 + Math.random() * 200;
+const markKey = (name: string) => `mark:${name}`;
 
 /**
  * Read-through cache for public data.
  *
  * - A popular key that expires is recomputed once; everyone else gets the old value.
  * - Lifetimes vary by ±10%, so keys written together do not expire together.
+ * - What was forgotten does not come back, not even from a load that had already started, here
+ *   or on another instance: every value remembers the mark it was loaded under, and `forget`
+ *   changes the mark.
  * - If Redis is down, reads go to the source. The page is slower, not broken.
  */
 export class ReadThroughCache {
@@ -37,64 +59,91 @@ export class ReadThroughCache {
     private readonly logger: Logger,
   ) {}
 
-  async get<T>(key: string, policy: CachePolicy, load: () => Promise<T>): Promise<T> {
-    const entry = await this.read<T>(key);
-    if (!entry) return this.loadOnce(key, policy, load);
+  async get<T>(key: string, policy: CachePolicy, load: () => Promise<T>): Promise<Stored<T>> {
+    const { entry, mark } = await this.read<T>(key, policy.group ?? key);
+    if (!entry) return this.loadOnce(key, mark, policy, load);
     if (entry.freshUntil > Date.now()) {
       cacheRequests.inc({ cache: this.name, result: 'hit' });
       return entry.value;
     }
     cacheRequests.inc({ cache: this.name, result: 'stale' });
-    void this.refresh(key, policy, load);
+    void this.refresh(key, mark, policy, load);
     return entry.value;
   }
 
-  async forget(...keys: string[]): Promise<void> {
-    if (keys.length === 0) return;
-    await this.redis.del(...keys).catch((error) => {
-      this.logger.warn({ err: error }, 'cache delete failed');
+  /** Keys or groups. */
+  async forget(...names: string[]): Promise<void> {
+    const mark = crypto.randomUUID();
+    const change = this.redis.multi();
+    for (const name of names) change.set(markKey(name), mark, 'EX', MARK_SECONDS).del(name);
+    await change.exec().catch((error) => {
+      this.logger.warn({ err: error, names }, 'the cache keeps old values for a while');
     });
   }
 
-  private async read<T>(key: string): Promise<Entry<T> | null> {
+  /** The mark is null when Redis does not answer: then nothing is written either. */
+  private async read<T>(
+    key: string,
+    group: string,
+  ): Promise<{ entry: Entry<T> | null; mark: string | null }> {
     try {
-      const raw = await this.redis.get(key);
-      if (raw) return JSON.parse(raw) as Entry<T>;
+      const [raw, mark] = await this.redis.mget(key, markKey(group));
+      const entry = raw ? (JSON.parse(raw) as Entry<T>) : null;
+      const current = mark ?? '';
+      if (entry?.mark === current) return { entry, mark: current };
       cacheRequests.inc({ cache: this.name, result: 'miss' });
+      return { entry: null, mark: current };
     } catch {
       cacheRequests.inc({ cache: this.name, result: 'error' });
+      return { entry: null, mark: null };
     }
-    return null;
   }
 
-  /** Concurrent misses in this process share one load. */
-  private loadOnce<T>(key: string, policy: CachePolicy, load: () => Promise<T>): Promise<T> {
-    const pending = this.loading.get(key) as Promise<T> | undefined;
+  /** Concurrent misses in this process share one load, unless something was forgotten between them. */
+  private loadOnce<T>(
+    key: string,
+    mark: string | null,
+    policy: CachePolicy,
+    load: () => Promise<T>,
+  ): Promise<Stored<T>> {
+    const id = `${mark} ${key}`;
+    const pending = this.loading.get(id) as Promise<Stored<T>> | undefined;
     if (pending) return pending;
     const promise = load()
-      .then(async (value) => {
-        await this.write(key, value, policy);
+      .then(async (loaded) => {
+        // Through JSON at once: the first answer looks exactly like the ones from the cache.
+        const value = JSON.parse(JSON.stringify(loaded)) as Stored<T>;
+        if (mark !== null) await this.write(key, { value, mark }, policy);
         return value;
       })
-      .finally(() => this.loading.delete(key));
-    this.loading.set(key, promise);
+      .finally(() => this.loading.delete(id));
+    this.loading.set(id, promise);
     return promise;
   }
 
   /** The lock is shared by all instances, so an expired key costs one query, not one per instance. */
-  private async refresh<T>(key: string, policy: CachePolicy, load: () => Promise<T>) {
+  private async refresh<T>(
+    key: string,
+    mark: string | null,
+    policy: CachePolicy,
+    load: () => Promise<T>,
+  ) {
     try {
       const won = await this.redis.set(`lock:${key}`, '1', 'PX', REFRESH_LOCK_MS, 'NX');
-      if (won) await this.loadOnce(key, policy, load);
+      if (won) await this.loadOnce(key, mark, policy, load);
     } catch (error) {
       this.logger.warn({ err: error, key }, 'cache refresh failed');
     }
   }
 
-  private async write<T>(key: string, value: T, policy: CachePolicy): Promise<void> {
+  private async write<T>(
+    key: string,
+    { value, mark }: Pick<Entry<T>, 'value' | 'mark'>,
+    policy: CachePolicy,
+  ): Promise<void> {
     const { ttlSeconds, missingTtlSeconds = ttlSeconds } = policy;
     const ttlMs = (value === null ? missingTtlSeconds : ttlSeconds) * jitterMs();
-    const entry: Entry<T> = { value, freshUntil: Date.now() + ttlMs };
+    const entry: Entry<T> = { value, mark, freshUntil: Date.now() + ttlMs };
     const expiresIn = Math.ceil(ttlMs + policy.staleSeconds * 1000);
     await this.redis.set(key, JSON.stringify(entry), 'PX', expiresIn).catch(() => {});
   }

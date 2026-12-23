@@ -15,5 +15,4 @@ plugins:
       - stringEnums=true
       - enumsAsLiterals=true
       - removeEnumPrefix=true
-      - unrecognizedEnum=false
       - exportCommonSymbols=false

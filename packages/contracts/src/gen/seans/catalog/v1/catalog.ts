@@ -24,6 +24,7 @@ export const FilmKind = {
   UNSPECIFIED: "FILM_KIND_UNSPECIFIED",
   FILM: "FILM_KIND_FILM",
   SERIES: "FILM_KIND_SERIES",
+  UNRECOGNIZED: "UNRECOGNIZED",
 } as const;
 
 export type FilmKind = typeof FilmKind[keyof typeof FilmKind];
@@ -32,6 +33,7 @@ export namespace FilmKind {
   export type UNSPECIFIED = typeof FilmKind.UNSPECIFIED;
   export type FILM = typeof FilmKind.FILM;
   export type SERIES = typeof FilmKind.SERIES;
+  export type UNRECOGNIZED = typeof FilmKind.UNRECOGNIZED;
 }
 
 export function filmKindFromJSON(object: any): FilmKind {
@@ -45,8 +47,10 @@ export function filmKindFromJSON(object: any): FilmKind {
     case 2:
     case "FILM_KIND_SERIES":
       return FilmKind.SERIES;
+    case -1:
+    case "UNRECOGNIZED":
     default:
-      throw new globalThis.Error("Unrecognized enum value " + object + " for enum FilmKind");
+      return FilmKind.UNRECOGNIZED;
   }
 }
 
@@ -58,8 +62,9 @@ export function filmKindToJSON(object: FilmKind): string {
       return "FILM_KIND_FILM";
     case FilmKind.SERIES:
       return "FILM_KIND_SERIES";
+    case FilmKind.UNRECOGNIZED:
     default:
-      throw new globalThis.Error("Unrecognized enum value " + object + " for enum FilmKind");
+      return "UNRECOGNIZED";
   }
 }
 
@@ -71,8 +76,9 @@ export function filmKindToNumber(object: FilmKind): number {
       return 1;
     case FilmKind.SERIES:
       return 2;
+    case FilmKind.UNRECOGNIZED:
     default:
-      throw new globalThis.Error("Unrecognized enum value " + object + " for enum FilmKind");
+      return -1;
   }
 }
 
@@ -81,6 +87,7 @@ export const FilmSort = {
   RATING: "FILM_SORT_RATING",
   YEAR: "FILM_SORT_YEAR",
   RECENT: "FILM_SORT_RECENT",
+  UNRECOGNIZED: "UNRECOGNIZED",
 } as const;
 
 export type FilmSort = typeof FilmSort[keyof typeof FilmSort];
@@ -90,6 +97,7 @@ export namespace FilmSort {
   export type RATING = typeof FilmSort.RATING;
   export type YEAR = typeof FilmSort.YEAR;
   export type RECENT = typeof FilmSort.RECENT;
+  export type UNRECOGNIZED = typeof FilmSort.UNRECOGNIZED;
 }
 
 export function filmSortFromJSON(object: any): FilmSort {
@@ -106,8 +114,10 @@ export function filmSortFromJSON(object: any): FilmSort {
     case 3:
     case "FILM_SORT_RECENT":
       return FilmSort.RECENT;
+    case -1:
+    case "UNRECOGNIZED":
     default:
-      throw new globalThis.Error("Unrecognized enum value " + object + " for enum FilmSort");
+      return FilmSort.UNRECOGNIZED;
   }
 }
 
@@ -121,8 +131,9 @@ export function filmSortToJSON(object: FilmSort): string {
       return "FILM_SORT_YEAR";
     case FilmSort.RECENT:
       return "FILM_SORT_RECENT";
+    case FilmSort.UNRECOGNIZED:
     default:
-      throw new globalThis.Error("Unrecognized enum value " + object + " for enum FilmSort");
+      return "UNRECOGNIZED";
   }
 }
 
@@ -136,8 +147,9 @@ export function filmSortToNumber(object: FilmSort): number {
       return 2;
     case FilmSort.RECENT:
       return 3;
+    case FilmSort.UNRECOGNIZED:
     default:
-      throw new globalThis.Error("Unrecognized enum value " + object + " for enum FilmSort");
+      return -1;
   }
 }
 

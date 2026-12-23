@@ -65,11 +65,8 @@ export class OtpService {
         .expire(keyOf(challengeId), CODE_TTL_SECONDS)
         .exec();
       // Not through the outbox: a lost code costs one more click, a late one is worthless.
-      await this.bus.publish(
-        'auth.otp.requested',
-        { email, code, locale, expiresAt: new Date(Date.now() + CODE_TTL_SECONDS * 1000) },
-        { expiresInMs: CODE_TTL_SECONDS * 1000 },
-      );
+      const expiresAt = new Date(Date.now() + CODE_TTL_SECONDS * 1000);
+      await this.bus.publish('auth.otp.requested', { email, code, locale, expiresAt });
     } catch (error) {
       this.logger.error({ err: error }, 'could not send a code');
       throw unavailable('otp_unavailable');

@@ -82,21 +82,38 @@ export class TmdbProvider extends MetadataProvider {
     if (!token) throw new DomainError('FAILED_PRECONDITION', 'tmdb_not_configured');
 
     const url = `${api}/movie/${tmdbId}?append_to_response=credits,videos,translations`;
-    const response = await fetch(url, {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    }).catch(() => {
-      throw new DomainError('UNAVAILABLE', 'tmdb_unavailable');
-    });
-    if (response.status === 404) throw new DomainError('NOT_FOUND', 'tmdb_film_not_found');
-    if (!response.ok) throw new DomainError('UNAVAILABLE', `tmdb_answered_${response.status}`);
+    const { status, body } = await ask(url, token);
+    if (status === 404) throw new DomainError('NOT_FOUND', 'tmdb_film_not_found');
+    if (status !== 200) throw new DomainError('UNAVAILABLE', `tmdb_answered_${status}`);
 
-    const movie = movieSchema.safeParse(await response.json());
+    const movie = movieSchema.safeParse(parseJson(body));
     if (!movie.success) {
       const field = movie.error.issues[0]?.path.join('.') ?? '';
       throw new DomainError('FAILED_PRECONDITION', 'tmdb_film_incomplete', { field });
     }
     return toInput(movie.data);
+  }
+}
+
+/** An answer that stops halfway is as good as none, so the text is read here as well. */
+async function ask(url: string, token: string): Promise<{ status: number; body: string }> {
+  try {
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    return { status: response.status, body: await response.text() };
+  } catch {
+    throw new DomainError('UNAVAILABLE', 'tmdb_unavailable');
+  }
+}
+
+/** What is not JSON becomes `undefined`, and the schema refuses it. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }
 

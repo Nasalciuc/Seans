@@ -1,9 +1,10 @@
 import { FilmPublished, FilmRatingUpdated, OtpRequested } from '@seans/contracts/events';
 import { type AmqpConnectionManager, type ChannelWrapper, connect } from 'amqp-connection-manager';
-import type { Channel, ConsumeMessage } from 'amqplib';
+import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { currentContext, runInContext } from './context.js';
 import type { Logger } from './logger.js';
 import { eventsConsumed, eventsPublished } from './metrics.js';
+import { safeMessage } from './redact.js';
 
 /* ------------------------------------------------------------ registry -- */
 
@@ -60,8 +61,16 @@ const EXCHANGE = 'seans.events';
 const PUBLISH_TIMEOUT_MS = 1000;
 /** Pauses between attempts. After the last one, the message is dead. */
 export const RETRY_DELAYS_MS = [1_000, 5_000, 30_000, 120_000, 600_000];
+/** Long enough to look into it and send it again. Some of them carry an email address. */
+const KEEP_DEAD_MS = 14 * 24 * 60 * 60 * 1000;
 
 const QUORUM = { 'x-queue-type': 'quorum' };
+/** What leaves such a queue for another one is let go only when the other one has it. */
+const HANDS_OVER = {
+  ...QUORUM,
+  'x-dead-letter-strategy': 'at-least-once',
+  'x-overflow': 'reject-publish',
+};
 
 export type EventHandlers = {
   [T in EventType]?: (event: EventEnvelope<T>) => Promise<void>;
@@ -70,34 +79,51 @@ export type EventHandlers = {
 export interface PublishOptions {
   id?: string;
   occurredAt?: Date;
-  /** The broker drops the message after this long: a code that has expired is not worth sending. */
-  expiresInMs?: number;
+}
+
+export interface BusOptions {
+  exchange?: string;
+  retryDelaysMs?: readonly number[];
 }
 
 /**
  * RabbitMQ behind two methods.
  *
- * Publishing resolves only when the broker has the message on disk. Consuming confirms a
- * message only after its handler finished, so handlers must tolerate seeing one twice.
+ * Publishing resolves only when a queue has the message on disk. Consuming confirms a message
+ * only after its handler finished, so handlers must tolerate seeing one twice.
  */
 export class EventBus {
   private readonly connection: AmqpConnectionManager;
   private readonly publisher: ChannelWrapper;
   private readonly consumers: ChannelWrapper[] = [];
+  private readonly exchange: string;
+  private readonly retryDelaysMs: readonly number[];
+  /** Messages on their way, and whether the broker sent them back because no queue takes them. */
+  private readonly onTheWay = new Map<string, { returned: boolean }>();
+  private readonly inWork = new Set<Promise<void>>();
 
   constructor(
     url: string,
     private readonly service: string,
     private readonly logger: Logger,
-    private readonly retryDelaysMs: readonly number[] = RETRY_DELAYS_MS,
+    { exchange = EXCHANGE, retryDelaysMs = RETRY_DELAYS_MS }: BusOptions = {},
   ) {
+    this.exchange = exchange;
+    this.retryDelaysMs = retryDelaysMs;
     this.connection = connect([url], { heartbeatIntervalInSeconds: 15, reconnectTimeInSeconds: 2 });
     this.connection.on('disconnect', ({ err }) => logger.warn({ err }, 'broker disconnected'));
     this.publisher = this.connection.createChannel({
       name: `${service}.publisher`,
       confirm: true,
       publishTimeout: PUBLISH_TIMEOUT_MS,
-      setup: (channel: Channel) => channel.assertExchange(EXCHANGE, 'topic', { durable: true }),
+      setup: async (channel: ConfirmChannel) => {
+        // The broker sends a message back before it confirms it.
+        channel.on('return', ({ properties }) => {
+          const message = this.onTheWay.get(properties.messageId);
+          if (message) message.returned = true;
+        });
+        await channel.assertExchange(exchange, 'topic', { durable: true });
+      },
     });
     this.publisher.on('error', (err) => logger.error({ err }, 'publisher channel error'));
   }
@@ -129,17 +155,24 @@ export class EventBus {
       version: 1,
       data,
     };
+    const message = { returned: false };
+    this.onTheWay.set(envelope.id, message);
     try {
-      await this.publisher.publish(EXCHANGE, type, Buffer.from(JSON.stringify(envelope)), {
+      await this.publisher.publish(this.exchange, type, Buffer.from(JSON.stringify(envelope)), {
         contentType: 'application/json',
         messageId: envelope.id,
+        type,
         persistent: true,
-        ...(options.expiresInMs && { expiration: options.expiresInMs }),
+        mandatory: true,
       });
+      // The consumer has never started, so its queue does not exist. Later it will.
+      if (message.returned) throw new Error(`no queue takes ${type} yet`);
       eventsPublished.inc({ type, outcome: 'ok' });
     } catch (error) {
       eventsPublished.inc({ type, outcome: 'failed' });
       throw error;
+    } finally {
+      this.onTheWay.delete(envelope.id);
     }
   }
 
@@ -151,73 +184,80 @@ export class EventBus {
     const queue = this.service;
     const dead = `${queue}.dlq`;
     const retryQueue = (attempt: number) => `${queue}.retry.${attempt + 1}`;
+    // Replaced at every reconnection.
+    let current: ConfirmChannel;
 
-    const channel = this.connection.createChannel({
+    const consumer = this.connection.createChannel({
       name: `${this.service}.consumer`,
       confirm: true,
-      setup: async (ch: Channel) => {
-        await ch.assertExchange(EXCHANGE, 'topic', { durable: true });
-        await ch.assertQueue(dead, { durable: true, arguments: QUORUM });
-        await ch.assertQueue(queue, {
+      setup: async (channel: ConfirmChannel) => {
+        current = channel;
+        await channel.assertExchange(this.exchange, 'topic', { durable: true });
+        await channel.assertQueue(dead, {
+          durable: true,
+          messageTtl: KEEP_DEAD_MS,
+          arguments: QUORUM,
+        });
+        await channel.assertQueue(queue, {
           durable: true,
           deadLetterExchange: '',
           deadLetterRoutingKey: dead,
-          arguments: QUORUM,
+          arguments: HANDS_OVER,
         });
-        for (const type of Object.keys(handlers)) await ch.bindQueue(queue, EXCHANGE, type);
+        for (const type of Object.keys(handlers)) {
+          await channel.bindQueue(queue, this.exchange, type);
+        }
         // A message waits in one of these until its time is up, then returns to the main queue.
         for (const [attempt, delay] of this.retryDelaysMs.entries()) {
-          await ch.assertQueue(retryQueue(attempt), {
+          await channel.assertQueue(retryQueue(attempt), {
             durable: true,
             messageTtl: delay,
             deadLetterExchange: '',
             deadLetterRoutingKey: queue,
-            arguments: QUORUM,
+            arguments: HANDS_OVER,
           });
         }
       },
     });
-    channel.on('error', (err) => this.logger.error({ err }, 'consumer channel error'));
-    this.consumers.push(channel);
+    consumer.on('error', (err) => this.logger.error({ err }, 'consumer channel error'));
+    this.consumers.push(consumer);
 
-    const settle = async (message: ConsumeMessage) => {
+    /** Answers on the channel that brought the message: on another one its number is not ours. */
+    const settle = async (channel: ConfirmChannel, message: ConsumeMessage) => {
       const outcome = await this.handle(message, handlers);
       if (outcome.type !== 'done') {
         const attempt = Number(message.properties.headers?.['x-attempt'] ?? 0);
         const canRetry = outcome.type === 'retry' && attempt < this.retryDelaysMs.length;
         const target = canRetry ? retryQueue(attempt) : dead;
-        const event = String(message.fields.routingKey);
-        eventsConsumed.inc({ type: event, outcome: canRetry ? 'retried' : 'dead' });
+        const { messageId, type } = message.properties;
+        eventsConsumed.inc({ type: String(type), outcome: canRetry ? 'retried' : 'dead' });
         this.logger[canRetry ? 'warn' : 'error'](
-          { err: outcome.error, messageId: message.properties.messageId, attempt, target },
+          { err: outcome.error, messageId, attempt, target },
           canRetry ? 'event failed, will retry' : 'event is dead',
         );
-        await channel.sendToQueue(target, message.content, {
-          contentType: message.properties.contentType,
-          messageId: message.properties.messageId,
-          persistent: true,
-          headers: {
-            'x-attempt': attempt + 1,
-            'x-error': outcome.error instanceof Error ? outcome.error.message.slice(0, 200) : '',
-          },
+        await moveTo(channel, target, message, {
+          'x-attempt': attempt + 1,
+          'x-error': outcome.error instanceof Error ? safeMessage(outcome.error).slice(0, 200) : '',
         });
       }
       channel.ack(message);
     };
 
-    await channel.consume(
+    await consumer.consume(
       queue,
       (message) => {
-        if (!message) return;
-        settle(message).catch((err) => {
-          // Could not even move it aside: give it back and let the broker decide.
-          this.logger.error({ err }, 'could not settle a message');
-          channel.nack(message, false, true);
-        });
+        const channel = current;
+        const work = settle(channel, message)
+          .catch((err) => {
+            this.logger.error({ err }, 'could not settle a message, it will come again');
+            giveBack(channel, message);
+          })
+          .finally(() => this.inWork.delete(work));
+        this.inWork.add(work);
       },
       { prefetch: options.prefetch ?? 10 },
     );
-    await channel.waitForConnect();
+    await consumer.waitForConnect();
   }
 
   private async handle(
@@ -237,8 +277,40 @@ export class EventBus {
     }
   }
 
+  /** Takes no more messages and waits for the ones in work. What they use must still be open. */
+  async stopConsuming(): Promise<void> {
+    const stops = this.consumers.map((consumer) => consumer.cancelAll());
+    // It fails only if the connection is gone, and then nothing arrives either.
+    await Promise.allSettled(stops);
+    await Promise.all(this.inWork);
+  }
+
   async close(): Promise<void> {
-    for (const channel of this.consumers) await channel.cancelAll();
+    await this.stopConsuming();
     await this.connection.close();
   }
+}
+
+/** Resolves when the other queue has the message on disk. */
+const moveTo = (
+  channel: ConfirmChannel,
+  queue: string,
+  { content, properties }: ConsumeMessage,
+  headers: Record<string, unknown>,
+) =>
+  new Promise<void>((resolve, reject) => {
+    const { contentType, messageId, type } = properties;
+    channel.sendToQueue(
+      queue,
+      content,
+      { contentType, messageId, type, persistent: true, headers },
+      (error) => (error ? reject(error) : resolve()),
+    );
+  });
+
+/** A closed channel throws, and has already given back everything it had. */
+function giveBack(channel: ConfirmChannel, message: ConsumeMessage): void {
+  try {
+    channel.nack(message, false, true);
+  } catch {}
 }
