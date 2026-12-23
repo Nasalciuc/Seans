@@ -6,26 +6,31 @@
 # cannot even connect to the others.
 set -euo pipefail
 
-# The password comes from the secret the service itself uses, which is an address: there, special
-# characters look like %40. Without secrets (local development), it is the name of the role.
-password_of() {
-  local role=$1 secret=/run/secrets/$2 encoded
-  if [[ ! -r $secret ]]; then
-    echo "$role"
+# Puts the password of a role into a variable. It comes from the secret the service itself uses,
+# which is an address: there, special characters look like %40. Without secrets (local
+# development), it is the name of the role.
+read_password() { # variable, role, secret
+  local file=/run/secrets/$3 encoded
+  if [[ ! -r $file ]]; then
+    printf -v "$1" '%s' "$2"
     return
   fi
-  encoded=$(sed -E 's#^[^:]+://[^:]+:([^@]+)@.*$#\1#' "$secret")
+  if ! [[ $(<"$file") =~ ^[a-z]+://[^:@/]+:([^@/]+)@[^?]+$ ]]; then
+    echo "$3 has to look like postgres://role:password@host/database" >&2
+    exit 1
+  fi
   # A backslash of its own is only a backslash.
-  encoded=${encoded//\\/\\\\}
-  printf '%b' "${encoded//%/\\x}"
+  encoded=${BASH_REMATCH[1]//\\/\\\\}
+  printf -v "$1" '%b' "${encoded//%/\\x}"
 }
 
 for service in auth users notification catalog rating; do
+  read_password owner_password "${service}_owner" "${service}_migrate_database_url"
+  read_password app_password "${service}_app" "${service}_database_url"
   psql -v ON_ERROR_STOP=1 --quiet \
     --username "${POSTGRES_USER:-postgres}" --dbname postgres \
     -v db="$service" -v owner="${service}_owner" -v app="${service}_app" \
-    -v owner_password="$(password_of "${service}_owner" "${service}_migrate_database_url")" \
-    -v app_password="$(password_of "${service}_app" "${service}_database_url")" <<'SQL'
+    -v owner_password="$owner_password" -v app_password="$app_password" <<'SQL'
 CREATE ROLE :"owner" LOGIN PASSWORD :'owner_password';
 CREATE ROLE :"app" LOGIN PASSWORD :'app_password';
 CREATE DATABASE :"db" OWNER :"owner";
