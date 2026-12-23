@@ -2,13 +2,16 @@ import type { Redis } from 'ioredis';
 import type { Logger } from './logger.js';
 import { cacheRequests } from './metrics.js';
 
-/** A value after a trip through JSON: dates come back as text, and big integers cannot go. */
+/**
+ * A value after a trip through JSON: dates come back as text, and gaps in a list as null. Big
+ * integers cannot go: the first load that has one fails, and says so.
+ */
 export type Stored<T> = T extends bigint
   ? never
   : T extends Date
     ? string
     : T extends (infer Item)[]
-      ? Stored<Item>[]
+      ? Stored<Item extends undefined ? null : Item>[]
       : T extends object
         ? { [K in keyof T]: Stored<T[K]> }
         : T;
@@ -31,8 +34,11 @@ export interface CachePolicy {
   group?: string;
 }
 
-/** Longer than any load: the database gives up after 2 seconds of waiting and 2 of work. */
-const REFRESH_LOCK_MS = 10_000;
+/**
+ * More than a load needs: the database gives up after 2 seconds of waiting and 2 of work. What
+ * takes longer all the same is not kept, because somebody else may have a newer value by then.
+ */
+const LONGEST_LOAD_MS = 10_000;
 const HOUR_MS = 60 * 60 * 1000;
 /** No value is kept longer, whatever its policy says. */
 const LONGEST_MS = 24 * HOUR_MS;
@@ -117,11 +123,13 @@ export class ReadThroughCache {
     const id = `${mark} ${key}`;
     const pending = this.loading.get(id) as Promise<Stored<T>> | undefined;
     if (pending) return pending;
+    const startedAt = Date.now();
     const promise = load()
       .then(async (loaded) => {
         // Through JSON at once: the first answer looks exactly like the ones from the cache.
         const value = JSON.parse(JSON.stringify(loaded)) as Stored<T>;
-        if (mark !== null) await this.write(key, { value, mark }, policy);
+        const isInTime = Date.now() - startedAt < LONGEST_LOAD_MS;
+        if (mark !== null && isInTime) await this.write(key, { value, mark }, policy);
         return value;
       })
       .finally(() => this.loading.delete(id));
@@ -137,7 +145,7 @@ export class ReadThroughCache {
     load: () => Promise<T>,
   ) {
     try {
-      const won = await this.redis.set(`lock:${key}`, '1', 'PX', REFRESH_LOCK_MS, 'NX');
+      const won = await this.redis.set(`lock:${key}`, '1', 'PX', LONGEST_LOAD_MS, 'NX');
       if (won) await this.loadOnce(key, mark, policy, load);
     } catch (error) {
       this.logger.warn({ err: error, key }, 'cache refresh failed');
