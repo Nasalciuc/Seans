@@ -112,18 +112,21 @@ export function Browser({ genre, first }: { genre?: string; first: FilmPage }) {
           </button>
         </Empty>
       )}
-      {films.isSuccess && !films.isPlaceholderData && list.length === 0 && (
-        <Empty title={t.catalogue.empty} text={t.catalogue.emptyText}>
-          <button
-            type="button"
-            onClick={() => router.replace(path, { scroll: false })}
-            className={button('plain')}
-          >
-            {t.catalogue.clear}
-          </button>
-        </Empty>
-      )}
       <div aria-busy={films.isFetching} className={films.isPlaceholderData ? 'opacity-50' : ''}>
+        {/* Always here, so that what appears in it is read aloud. */}
+        <div role="status">
+          {films.isSuccess && !films.isPlaceholderData && list.length === 0 && (
+            <Empty title={t.catalogue.empty} text={t.catalogue.emptyText}>
+              <button
+                type="button"
+                onClick={() => router.replace(path, { scroll: false })}
+                className={button('plain')}
+              >
+                {t.catalogue.clear}
+              </button>
+            </Empty>
+          )}
+        </div>
         <TicketGrid films={list} locale={locale} />
       </div>
       {films.hasNextPage && (

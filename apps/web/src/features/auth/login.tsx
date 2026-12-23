@@ -84,7 +84,11 @@ export function Login() {
           // biome-ignore lint/a11y/noAutofocus: the only field on the page
           autoFocus
           value={email}
-          onChange={(event) => setEmail(event.target.value)}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            // What was wrong with the address before is no longer about this one.
+            if (send.isError) send.reset();
+          }}
           aria-invalid={send.isError}
           aria-describedby="email-problema"
           className={field}

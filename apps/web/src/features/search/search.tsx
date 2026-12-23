@@ -17,6 +17,9 @@ import { Poster } from '@/shared/ui/poster';
 const SHORTEST = 3;
 const PAUSE_MS = 250;
 
+/** The address bar itself: what React knows of it can be one step behind. */
+const inAddress = () => new URLSearchParams(location.search).get('q') ?? '';
+
 export function Search() {
   const { locale, t } = useI18n();
   const path = usePathname();
@@ -28,6 +31,8 @@ export function Search() {
   // Wait for a pause in typing, then keep the address in step with what is shown.
   useEffect(() => {
     const timer = setTimeout(() => {
+      // Somebody has just gone back or forward. That address is followed below, not overwritten.
+      if (inAddress() !== written.current) return;
       const next = text.trim();
       setQuery(next);
       written.current = next;
@@ -38,8 +43,7 @@ export function Search() {
 
   // And the other way round, when it was not us who changed it but a link on this very page.
   useEffect(() => {
-    // The address bar itself: `asked` can be one step behind somebody who types fast.
-    const now = new URLSearchParams(location.search).get('q') ?? '';
+    const now = inAddress();
     if (now === written.current) return;
     written.current = now;
     setText(now);

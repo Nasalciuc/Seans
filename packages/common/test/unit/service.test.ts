@@ -12,13 +12,14 @@ import { freePort, testLogger } from '../../src/testing.js';
 
 /** Every answer takes this long. */
 const SLOW_MS = 200;
-/** Notices when a call has arrived. */
-const arrived = vi.fn();
+/** Notice when a call has arrived, and when the work for it is done. */
+const [arrived, done] = [vi.fn(), vi.fn()];
 
 class SlowController {
   async getMe() {
     arrived();
     await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+    done();
     return { profile: { accountId: 'a-1', displayName: 'Ana', locale: 'ro' } };
   }
   updateMe() {}
@@ -45,14 +46,16 @@ const startSlow = async (port: number) => {
 };
 
 describe('a service', () => {
-  afterEach(() => void arrived.mockClear());
+  afterEach(() => void vi.clearAllMocks());
 
   it('finishes the calls it has before it stops', async () => {
     const { service, client } = await startSlow(await freePort());
     onTestFinished(() => client.close());
     const answer = client.getMe({});
     await vi.waitFor(() => expect(arrived).toHaveBeenCalled());
-    await Promise.all([service.close(), expect(answer).resolves.toHaveProperty('profile')]);
+    await service.close();
+    expect(done).toHaveBeenCalled();
+    await expect(answer).resolves.toHaveProperty('profile');
   });
 
   it('measures the calls nobody waited for', async () => {
