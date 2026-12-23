@@ -1,0 +1,38 @@
+{
+  "name": "@seans/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    ".next",
+    "!.next/cache",
+    "!.next/dev",
+    "public",
+    "server",
+    "next.config.mjs"
+  ],
+  "scripts": {
+    "build": "next build",
+    "typecheck": "tsc -p tsconfig.json",
+    "dev": "next dev --port 3000",
+    "start": "node server/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "catalog:",
+    "clsx": "catalog:",
+    "next": "catalog:",
+    "openapi-fetch": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
