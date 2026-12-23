@@ -18,7 +18,8 @@ vi.stubGlobal('fetch', async (input: Request | string) => {
   if (pathname === '/auth/refresh') {
     const accessToken = `token-${++renewals}`;
     await renewal;
-    return Response.json({ accessToken, expiresAt: new Date(Date.now() + 900_000) });
+    const [, account] = page.cookie.split('=');
+    return Response.json({ accessToken, expiresAt: new Date(Date.now() + 900_000), account });
   }
   const token = request.headers.get('authorization');
   calls.push({ path: pathname, token, body: await request.text() });

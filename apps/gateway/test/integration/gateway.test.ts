@@ -320,18 +320,17 @@ describe('gateway', () => {
     });
 
     it('marks the account in a cookie that pages can read, without saying which it is', async () => {
-      const other = crypto.randomUUID();
-      const answers = [
-        await logInAs(identity.accountId),
-        await logInAs(identity.accountId),
-        await logInAs(other),
-      ];
-      const [first, again, stranger] = answers.map(({ cookie }) => cookie('seans_session'));
-      expect(first).toMatch(/^seans_session=[\w-]{16};/);
-      expect(first).not.toContain('HttpOnly');
-      const mark = (cookie = '') => cookie.split(';')[0];
-      expect(mark(again)).toBe(mark(first));
-      expect(mark(stranger)).not.toBe(mark(first));
+      const markOf = async (accountId: string) => {
+        const { text, cookie } = await logInAs(accountId);
+        const [, mark] = /^seans_session=([\w-]{16});/.exec(cookie('seans_session')) ?? [];
+        expect(cookie('seans_session')).not.toContain('HttpOnly');
+        // The token says the same, so a page knows whose it is.
+        expect(JSON.parse(text)).toMatchObject({ accessToken: 'access', account: mark });
+        return mark;
+      };
+      const first = await markOf(identity.accountId);
+      expect(await markOf(identity.accountId)).toBe(first);
+      expect(await markOf(crypto.randomUUID())).not.toBe(first);
     });
 
     it('believes only our proxy about who the visitor is', async () => {

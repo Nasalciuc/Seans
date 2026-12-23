@@ -113,7 +113,13 @@ export const verifyOtpBody = z.object({
 });
 
 export const loginSchema = z
-  .object({ accessToken: z.string(), expiresAt: dateTime, isNewAccount: z.boolean() })
+  .object({
+    accessToken: z.string(),
+    expiresAt: dateTime,
+    /** The mark of the account, as in the cookie that pages can read. */
+    account: z.string(),
+    isNewAccount: z.boolean(),
+  })
   .meta({ id: 'Login' });
 
 export const meSchema = z

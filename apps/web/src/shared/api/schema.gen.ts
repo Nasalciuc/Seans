@@ -394,6 +394,7 @@ export interface components {
         };
         Login: {
             accessToken: string;
+            account: string;
             /** Format: date-time */
             expiresAt: string;
             isNewAccount: boolean;

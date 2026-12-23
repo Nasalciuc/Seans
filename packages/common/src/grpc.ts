@@ -177,8 +177,9 @@ export function createGrpcClient<S extends GrpcService>(
         return await call(method, request, identity, deadline);
       } catch (error) {
         const unreachable = error instanceof DomainError && error.code === 'UNAVAILABLE';
-        if (!retry || !unreachable) throw error;
-        await sleep(50 + Math.random() * 100);
+        const pause = 50 + Math.random() * 100;
+        if (!retry || !unreachable || Date.now() + pause >= deadline) throw error;
+        await sleep(pause);
         return call(method, request, identity, deadline);
       }
     },

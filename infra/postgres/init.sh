@@ -15,6 +15,8 @@ password_of() {
     return
   fi
   encoded=$(sed -E 's#^[^:]+://[^:]+:([^@]+)@.*$#\1#' "$secret")
+  # A backslash of its own is only a backslash.
+  encoded=${encoded//\\/\\\\}
   printf '%b' "${encoded//%/\\x}"
 }
 
