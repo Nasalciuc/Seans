@@ -5,8 +5,10 @@ import { type Channel, connect } from 'amqplib';
 import { Client } from 'pg';
 import { runMigrations } from './db.js';
 import { DomainError } from './errors.js';
+import type { EventBus, EventData, EventType, PublishOptions } from './events.js';
 import { type GrpcHandlers, type GrpcService, toGrpcStatus } from './grpc.js';
 import { createLogger } from './logger.js';
+import { eventsConsumed } from './metrics.js';
 
 /** Integration tests run against real servers: those of `pnpm infra`, or others if told so. */
 export const testUrls = {
@@ -50,10 +52,11 @@ export async function createTestDatabase(migrationsFolder?: string) {
 export async function createTestBroker() {
   const url = new URL(testUrls.rabbitmq);
   url.pathname = `/${uniqueName('test')}`;
+  const login = decodeURIComponent(`${url.username}:${url.password}`);
   const admin = async (method: 'PUT' | 'DELETE') => {
     const response = await fetch(`${testUrls.rabbitmqAdmin}/api/vhosts${url.pathname}`, {
       method,
-      headers: { authorization: `Basic ${btoa(`${url.username}:${url.password}`)}` },
+      headers: { authorization: `Basic ${Buffer.from(login).toString('base64')}` },
     });
     if (!response.ok) throw new Error(`the broker answered ${response.status}`);
   };
@@ -110,6 +113,30 @@ export async function eventually<T>(check: () => Promise<T>, timeoutMs = 5000): 
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
+}
+
+/** How many events the services in this process are done with, in one way or another. */
+export async function countHandled(type: EventType, outcome = 'ok'): Promise<number> {
+  const { values } = await eventsConsumed.get();
+  const counted = values.find((value) => {
+    const labels: Record<string, unknown> = value.labels;
+    return labels.type === type && labels.outcome === outcome;
+  });
+  return counted?.value ?? 0;
+}
+
+/** Sends an event, and waits until the service that takes it is done with it. */
+export async function deliver<T extends EventType>(
+  bus: EventBus,
+  type: T,
+  data: EventData<T>,
+  options?: PublishOptions,
+): Promise<void> {
+  const before = await countHandled(type);
+  await bus.publish(type, data, options);
+  await eventually(async () => {
+    if ((await countHandled(type)) === before) throw new Error(`${type} is not handled yet`);
+  });
 }
 
 export type FakeHandlers<S extends GrpcService> = {
