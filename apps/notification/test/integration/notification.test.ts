@@ -20,6 +20,7 @@ import { Mailer } from '../../src/mailer.js';
 import { serviceOptions } from '../../src/notification.module.js';
 
 interface Message {
+  MessageID: string;
   Subject: string;
   To: { Address: string }[];
 }
@@ -111,7 +112,7 @@ describe('notification', () => {
   it('sends one email for an event delivered twice, one after another or at once', async () => {
     const email = newEmail();
     const id = await deliver(request(email, 'ro'), 5);
-    expect(await inboxOf(email)).toHaveLength(1);
+    expect(await inboxOf(email)).toMatchObject([{ MessageID: `${id}@seans` }]);
     await deliver(request(email, 'ro'), 1, id);
     expect(await inboxOf(email)).toHaveLength(1);
   });
@@ -172,7 +173,7 @@ describe('notification', () => {
     const { port } = silent.address() as AddressInfo;
     const mailer = new Mailer({ SMTP_URL: `smtp://127.0.0.1:${port}` } as Config);
     const mail = { to: newEmail(), subject: 'Cod', text: '048215', html: '048215' };
-    await expect(mailer.send(mail)).rejects.toThrow('Greeting never received');
+    await expect(mailer.send('1', mail)).rejects.toThrow('Greeting never received');
     silent.close();
   }, 8000);
 
