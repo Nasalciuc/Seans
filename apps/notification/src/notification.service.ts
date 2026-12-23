@@ -48,6 +48,8 @@ export class NotificationService implements OnModuleInit, OnApplicationShutdown 
     // Only now: the queue and the database have taken their time.
     if (expiresAt && expiresAt < new Date()) {
       this.logger.warn({ eventId: id }, 'the code expired before it could be sent');
+      // Another copy of the event would wait for us.
+      await this.giveUp(id, claim);
       return;
     }
     try {
