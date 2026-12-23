@@ -19,7 +19,7 @@
     "test": "turbo run test",
     "test:integration": "turbo run test:integration --concurrency=1",
     "gen": "turbo run gen",
-    "api": "pnpm --filter @seans/gateway build && pnpm --filter @seans/gateway openapi && pnpm --filter @seans/api-client generate",
+    "api": "turbo run build --filter=@seans/gateway && pnpm --filter @seans/gateway openapi && pnpm --filter @seans/api-client generate",
     "migrate": "turbo run migrate --concurrency=1",
     "secrets": "node tools/secrets.mjs"
   },

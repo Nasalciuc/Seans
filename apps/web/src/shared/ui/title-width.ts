@@ -1,6 +1,6 @@
 /** How wide the capitals of Unbounded 800 are, in ems, measured from the font. */
 const WIDTHS: [number, string][] = [
-  [0.35, "IÎ!:.,'’-"],
+  [0.35, "IÎ!:.,'’-\u00a0"],
   [0.55, '1'],
   [0.7, 'Г?–'],
   [0.78, 'LF7'],
@@ -19,5 +19,5 @@ const byLetter = new Map(WIDTHS.flatMap(([width, letters]) => [...letters].map((
 const widthOf = (word: string) =>
   [...word.toUpperCase()].reduce((total, letter) => total + (byLetter.get(letter) ?? 1), 0);
 
-/** The width of the longest word: a title breaks between words, never inside one. */
-export const widestWord = (title: string): number => Math.max(...title.split(/\s+/).map(widthOf));
+/** The width of the longest word: a title breaks at its ordinary spaces, never inside a word. */
+export const widestWord = (title: string): number => Math.max(...title.split(' ').map(widthOf));
