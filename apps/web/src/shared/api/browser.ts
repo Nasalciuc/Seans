@@ -2,6 +2,9 @@ import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.gen';
 import { dropToken, getAccount, getToken } from './session';
 
+/** Longer than the gateway takes for anything here. A dead connection says nothing for minutes. */
+const TIMEOUT_MS = 15_000;
+
 /** The same for everyone. Never sent with a token, or the CDN could not keep the answers. */
 export const publicApi = createClient<paths>({ baseUrl: '' });
 
@@ -15,6 +18,10 @@ interface Sent {
   body: string;
 }
 const sent = new WeakMap<Request, Sent>();
+
+const inTime: Middleware = {
+  onRequest: ({ request }) => new Request(request, { signal: AbortSignal.timeout(TIMEOUT_MS) }),
+};
 
 /** Waits no longer than the request does. The renewal itself goes on: others wait for it too. */
 async function tokenFor({ signal }: Request): Promise<string | null> {
@@ -50,4 +57,5 @@ const onBehalfOfThePerson: Middleware = {
   },
 };
 
-personalApi.use(onBehalfOfThePerson);
+publicApi.use(inTime);
+personalApi.use(inTime, onBehalfOfThePerson);

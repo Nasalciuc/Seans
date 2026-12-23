@@ -23,8 +23,6 @@ interface Saved {
 }
 
 const VOTES = 'vote';
-/** The next vote waits for this one, in every tab. */
-const TIMEOUT_MS = 20_000;
 
 /**
  * One at a time in all tabs, so the last press is also the last to arrive. The vote is taken out
@@ -49,10 +47,7 @@ const send = (queries: QueryClient, filmId: string): Promise<Saved | null> =>
   });
 
 async function put(filmId: string, vote: Vote): Promise<string | null> {
-  const request = {
-    params: { path: { id: filmId } },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  };
+  const request = { params: { path: { id: filmId } } };
   if (vote === null) {
     await unwrap(personalApi.DELETE('/api/v1/films/{id}/vote', request));
     return null;

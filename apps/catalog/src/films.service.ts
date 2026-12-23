@@ -61,7 +61,10 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
     const { locale, genre = '', kind = '', upcomingOnly, sort, limit } = options;
     const key = `list:${[locale, sort, genre, kind, upcomingOnly, limit].join(':')}`;
     const page = await this.cache.get(key, LIST, () => this.films.list(options));
-    return { ...page, films: page.films.map(revive) };
+    const films = page.films.map(revive);
+    // The copy can be from before the last premiere.
+    const isAhead = ({ releaseAt }: { releaseAt: Date | null }) => Number(releaseAt) > Date.now();
+    return { ...page, films: upcomingOnly ? films.filter(isAhead) : films };
   }
 
   async film(locale: Locale, slug: string) {

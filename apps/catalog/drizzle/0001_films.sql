@@ -59,6 +59,7 @@ CREATE TABLE "outbox" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"type" text NOT NULL,
 	"data" jsonb NOT NULL,
+	"trace_id" text,
 	"occurred_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 	"locked_until" timestamp with time zone,
 	"published_at" timestamp with time zone

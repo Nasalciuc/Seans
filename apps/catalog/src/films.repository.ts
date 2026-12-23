@@ -205,9 +205,20 @@ export class FilmsRepository {
     return film?.slug;
   }
 
-  /** The slug is the natural key: the same slug twice updates the film. */
+  /**
+   * The slug is the natural key: the same slug twice updates the film. All of it: what is not
+   * there any more, like the poster of a film imported again, is removed here too.
+   */
   async upsert(input: FilmInput): Promise<string> {
-    const { slug, genres: genreSlugs, translations, ...columns } = input;
+    const { slug, genres: genreSlugs, translations, ...given } = input;
+    // An `undefined` would leave the old value.
+    const columns = {
+      ...given,
+      posterUrl: given.posterUrl ?? null,
+      art: given.art ?? null,
+      trailerYoutubeId: given.trailerYoutubeId ?? null,
+      tmdbId: given.tmdbId ?? null,
+    };
     return this.db.transaction(async (tx) => {
       const known = await tx
         .select({ slug: genres.slug })

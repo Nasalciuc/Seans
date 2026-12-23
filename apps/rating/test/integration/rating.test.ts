@@ -112,7 +112,7 @@ describe('rating', () => {
     (await rating.getFilmStats({ filmIds: [filmId] })).stats[0];
   /** What the catalogue says when it publishes a film, once more if the date has changed. */
   const announce = (filmId: string, releaseAt: Date, version: number) =>
-    deliver(bus, 'catalog.film.published', { filmId, slug: 'film', releaseAt, version });
+    deliver(bus, 'rating', 'catalog.film.published', { filmId, slug: 'film', releaseAt, version });
 
   describe('votes', () => {
     it('counts 10,000 votes arriving at once exactly, double clicks included', async () => {
