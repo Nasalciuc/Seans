@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus, type EventEnvelope, PermanentError } from '../../src/events.js';
 import { createTestBroker, eventually, testLogger, withBroker } from '../../src/testing.js';
 
-const data = { filmId: 'f-1', votes: 3, average: 7.5, weighted: 6.9 };
+const data = { filmId: 'f-1', votes: 3, average: 7.5, weighted: 6.9, version: 1 };
 
 describe('EventBus', () => {
   let broker: Awaited<ReturnType<typeof createTestBroker>>;
