@@ -42,7 +42,7 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
   async onModuleInit(): Promise<void> {
     await this.bus.subscribe({
       'catalog.film.published': ({ data, occurredAt }) =>
-        this.learn(data.filmId, data.releaseAt ?? null, new Date(occurredAt)),
+        this.learn(data.filmId, data.releaseAt ?? null, occurredAt),
     });
   }
 
@@ -89,15 +89,18 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
   private async ask(filmId: string): Promise<KnownFilm> {
     const answer = await this.catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
     const [film] = answer.films;
-    if (!film) throw notFound('film_not_found');
-    const releaseAt = film.releaseAt ?? null;
-    await this.db.insert(films).values({ filmId, releaseAt }).onConflictDoNothing();
-    // An announcement that came in the meantime knows better.
-    return (await this.known(filmId)) ?? { releaseAt };
+    if (film) {
+      const releaseAt = film.releaseAt ?? null;
+      await this.db.insert(films).values({ filmId, releaseAt }).onConflictDoNothing();
+    }
+    // An announcement that came in the meantime knows better, also when the answer was "no".
+    const known = await this.known(filmId);
+    if (!known) throw notFound('film_not_found');
+    return known;
   }
 
   /** Announcements can come twice or out of order: only a newer one replaces what we know. */
-  private async learn(filmId: string, releaseAt: Date | null, announcedAt: Date): Promise<void> {
+  private async learn(filmId: string, releaseAt: Date | null, announcedAt: string): Promise<void> {
     await this.db
       .insert(films)
       .values({ filmId, releaseAt, announcedAt })

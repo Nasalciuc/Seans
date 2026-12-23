@@ -6,8 +6,8 @@ import { EventBus } from '@seans/common/events';
 import { eventsConsumed } from '@seans/common/metrics';
 import { createService } from '@seans/common/service';
 import {
+  createTestBroker,
   createTestDatabase,
-  deleteQueues,
   eventually,
   testLogger,
   testUrls,
@@ -45,7 +45,8 @@ const smtp = createServer((socket) => {
 });
 
 describe('notification', () => {
-  const sender = new EventBus(testUrls.rabbitmq, uniqueName('sender'), testLogger);
+  let broker: Awaited<ReturnType<typeof createTestBroker>>;
+  let sender: EventBus;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let db: Client;
   let app: INestApplicationContext;
@@ -53,7 +54,7 @@ describe('notification', () => {
   const start = async () => {
     const config = readConfig({
       DATABASE_URL: database.url,
-      RABBITMQ_URL: testUrls.rabbitmq,
+      RABBITMQ_URL: broker.url,
       SMTP_URL: `smtp://127.0.0.1:${(smtp.address() as AddressInfo).port}`,
       MAIL_FROM: 'Seans <no-reply@seans.test>',
     });
@@ -61,7 +62,8 @@ describe('notification', () => {
   };
 
   beforeAll(async () => {
-    await deleteQueues('notification');
+    broker = await createTestBroker();
+    sender = new EventBus(broker.url, 'sender', testLogger);
     database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
     db = new Client({ connectionString: database.url });
     await db.connect();
@@ -71,7 +73,7 @@ describe('notification', () => {
   afterAll(async () => {
     await app?.close();
     await sender.close();
-    await deleteQueues('notification');
+    await broker.drop();
     smtp.close();
     await db.end();
     await database.drop();

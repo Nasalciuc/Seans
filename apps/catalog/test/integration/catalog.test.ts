@@ -6,13 +6,12 @@ import { createGrpcClient, type GrpcClient } from '@seans/common/grpc';
 import { createRedis } from '@seans/common/redis';
 import { createService } from '@seans/common/service';
 import {
+  createTestBroker,
   createTestDatabase,
-  deleteQueues,
   eventually,
   freePort,
   testLogger,
   testUrls,
-  uniqueName,
 } from '@seans/common/testing';
 import {
   CatalogServiceService,
@@ -51,18 +50,20 @@ const json =
 
 describe('catalog', () => {
   const redis = createRedis(testUrls.redis, 'test', testLogger);
-  const otherService = uniqueName('other');
-  const bus = new EventBus(testUrls.rabbitmq, otherService, testLogger);
   const published: EventEnvelope<'catalog.film.published'>[] = [];
   const tmdbAnswers = new Map<string, Answer>();
   let tmdb: Server;
+  let broker: Awaited<ReturnType<typeof createTestBroker>>;
+  /** Of another service. */
+  let bus: EventBus;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let sql: Client;
   let app: INestApplicationContext;
   let catalog: GrpcClient<typeof CatalogServiceService>;
 
   beforeAll(async () => {
-    await deleteQueues('catalog');
+    broker = await createTestBroker();
+    bus = new EventBus(broker.url, 'other', testLogger);
     database = await createTestDatabase(fileURLToPath(new URL('../../drizzle', import.meta.url)));
     sql = new Client({ connectionString: database.url });
     await sql.connect();
@@ -81,7 +82,7 @@ describe('catalog', () => {
       GRPC_PORT: String(port),
       DATABASE_URL: database.url,
       REDIS_CACHE_URL: testUrls.redis,
-      RABBITMQ_URL: testUrls.rabbitmq,
+      RABBITMQ_URL: broker.url,
       TMDB_TOKEN: 'test',
       TMDB_API_URL: `http://127.0.0.1:${tmdbPort}/3`,
     });
@@ -93,7 +94,7 @@ describe('catalog', () => {
     catalog?.close();
     await app?.close();
     await bus.close();
-    for (const service of ['catalog', otherService]) await deleteQueues(service);
+    await broker.drop();
     tmdb.close();
     redis.disconnect();
     await sql.end();
@@ -257,7 +258,9 @@ describe('catalog', () => {
     it('takes a newer rating and ignores an older one that arrives late', async () => {
       const filmId = await add({ slug: 'votat' });
       const rating = (votes: number) => ({ filmId, votes, average: 8, weighted: 7 });
-      const at = (seconds: number) => ({ occurredAt: new Date(Date.now() + seconds * 1000) });
+      const at = (seconds: number) => ({
+        occurredAt: new Date(Date.now() + seconds * 1000).toISOString(),
+      });
       await bus.publish('rating.film.updated', rating(20), at(0));
       await bus.publish('rating.film.updated', rating(10), at(-60));
       await eventually(async () => {
