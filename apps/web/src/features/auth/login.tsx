@@ -1,0 +1,201 @@
+'use client';
+
+import { useMutation } from '@tanstack/react-query';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { publicApi } from '@/shared/api/browser';
+import { ApiError, unwrap } from '@/shared/api/error';
+import { startSession } from '@/shared/api/session';
+import { returnPath } from '@/shared/lib/login-link';
+import { fill, plural } from '@/shared/lib/text';
+import { useNow } from '@/shared/lib/use-now';
+import { button, field } from '@/shared/ui/button';
+import { errorText } from '@/shared/ui/error-text';
+import { useI18n } from '@/shared/ui/i18n';
+
+const CODE_LENGTH = 6;
+const LOOKS_LIKE_EMAIL = /^\S+@\S+\.\S{2,}$/;
+
+interface Challenge {
+  id: string;
+  email: string;
+  /** In seconds, like the clock of the page. */
+  resendAt: number;
+}
+
+export function Login() {
+  const { locale, t } = useI18n();
+  const [email, setEmail] = useState('');
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+
+  const send = useMutation({
+    mutationFn: (address: string) => {
+      if (!LOOKS_LIKE_EMAIL.test(address)) {
+        throw new ApiError(400, 'invalid_request', { field: 'email' });
+      }
+      return unwrap(publicApi.POST('/api/v1/auth/otp', { body: { email: address, locale } }));
+    },
+    onSuccess: ({ challengeId, resendAfterSeconds }, address) =>
+      setChallenge({
+        id: challengeId,
+        email: address,
+        resendAt: Math.floor(Date.now() / 1000) + resendAfterSeconds,
+      }),
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    send.mutate(email.trim());
+  };
+
+  if (challenge) {
+    return (
+      <Code
+        key={challenge.id}
+        challenge={challenge}
+        onResend={() => send.mutate(challenge.email)}
+        resendError={send.error}
+        onOtherEmail={() => {
+          send.reset();
+          setChallenge(null);
+        }}
+      />
+    );
+  }
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-5">
+      <p className="text-muted">{t.login.intro}</p>
+      <div className="grid gap-2">
+        <label htmlFor="email" className="font-semibold">
+          {t.login.email}
+        </label>
+        <input
+          id="email"
+          type="email"
+          name="email"
+          autoComplete="email"
+          inputMode="email"
+          required
+          // biome-ignore lint/a11y/noAutofocus: the only field on the page
+          autoFocus
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          aria-invalid={send.isError}
+          aria-describedby="email-problema"
+          className={field}
+        />
+        <Problem id="email-problema" error={send.error} />
+      </div>
+      <button type="submit" disabled={send.isPending} className={button('primary', 'w-full')}>
+        {t.login.send}
+      </button>
+    </form>
+  );
+}
+
+function Code({
+  challenge,
+  onResend,
+  resendError,
+  onOtherEmail,
+}: {
+  challenge: Challenge;
+  onResend: () => void;
+  resendError: Error | null;
+  onOtherEmail: () => void;
+}) {
+  const { locale, t } = useI18n();
+  const router = useRouter();
+  const goTo = returnPath(locale, useSearchParams().get('dupa'));
+  const input = useRef<HTMLInputElement>(null);
+  const [code, setCode] = useState('');
+  const wait = challenge.resendAt - (useNow() ?? 0);
+
+  const verify = useMutation({
+    mutationFn: (value: string) =>
+      unwrap(
+        publicApi.POST('/api/v1/auth/verify', { body: { challengeId: challenge.id, code: value } }),
+      ),
+    onSuccess: ({ accessToken, expiresAt }) => {
+      startSession(accessToken, expiresAt);
+      router.replace(goTo);
+    },
+    onError: () => {
+      setCode('');
+      input.current?.focus();
+    },
+  });
+  useEffect(() => input.current?.focus(), []);
+
+  const change = (value: string) => {
+    const digits = value.replace(/\D/g, '').slice(0, CODE_LENGTH);
+    setCode(digits);
+    // The last digit is the button.
+    if (digits.length === CODE_LENGTH && !verify.isPending) verify.mutate(digits);
+  };
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        change(code);
+      }}
+      className="grid gap-5"
+    >
+      <p className="text-muted">{fill(t.login.sent, { email: challenge.email })}</p>
+      <div className="grid gap-2">
+        <label htmlFor="cod" className="font-semibold">
+          {t.login.code}
+        </label>
+        {/* One real field under six flaps: pasting, autofill and screen readers all work. */}
+        <div className="relative w-fit rounded-ticket has-focus-visible:outline-3 has-focus-visible:outline-offset-6 has-focus-visible:outline-accent">
+          <span aria-hidden="true" className="flex gap-1.5 text-[2rem]">
+            {Array.from({ length: CODE_LENGTH }, (_, i) => (
+              <span key={i} className="flap">
+                <span key={code[i] ?? 'blank'} className={code[i] ? 'flap-turn' : 'opacity-30'}>
+                  {code[i] ?? '-'}
+                </span>
+              </span>
+            ))}
+          </span>
+          <input
+            ref={input}
+            id="cod"
+            name="cod"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={code}
+            disabled={verify.isPending}
+            onChange={(event) => change(event.target.value)}
+            aria-invalid={verify.isError}
+            aria-describedby="cod-problema"
+            className="absolute inset-0 size-full opacity-0"
+          />
+        </div>
+        <Problem id="cod-problema" error={verify.error ?? resendError} />
+      </div>
+      <div className="flex flex-wrap gap-x-6">
+        <button
+          type="button"
+          onClick={onResend}
+          disabled={wait > 0}
+          className={button('quiet', 'tabular-nums')}
+        >
+          {wait > 0 ? plural(locale, wait, t.login.resendIn) : t.login.resend}
+        </button>
+        <button type="button" onClick={onOtherEmail} className={button('quiet')}>
+          {t.login.otherEmail}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Problem({ id, error }: { id: string; error: Error | null }) {
+  const { locale, t } = useI18n();
+  return (
+    <p id={id} aria-live="assertive" className="min-h-6 text-sm">
+      {error && errorText(error, t, locale)}
+    </p>
+  );
+}

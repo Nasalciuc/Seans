@@ -1,0 +1,141 @@
+'use client';
+
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { publicApi } from '@/shared/api/browser';
+import { unwrap } from '@/shared/api/error';
+import type { FilmPage } from '@/shared/api/types';
+import { button } from '@/shared/ui/button';
+import { Empty } from '@/shared/ui/empty';
+import { errorText } from '@/shared/ui/error-text';
+import { useI18n } from '@/shared/ui/i18n';
+import { TicketGrid } from '@/shared/ui/ticket';
+
+const SORTS = { nota: 'rating', an: 'year', recent: 'recent' } as const;
+const KINDS = { filme: 'film', seriale: 'series' } as const;
+
+const known = <T extends object>(options: T, value: string | null): keyof T | undefined =>
+  value !== null && value in options ? (value as keyof T) : undefined;
+
+/**
+ * The filters live in the address, so a filtered list can be sent to a friend. The page comes
+ * from the server with the unfiltered list; any filter asks the public API for another one.
+ */
+export function Browser({ genre, first }: { genre?: string; first: FilmPage }) {
+  const { locale, t } = useI18n();
+  const router = useRouter();
+  const path = usePathname();
+  const address = useSearchParams();
+  const sort = known(SORTS, address.get('ordine')) ?? 'nota';
+  const kind = known(KINDS, address.get('tip'));
+  const upcoming = address.get('premiere') === 'da';
+  const filtered = sort !== 'nota' || kind !== undefined || upcoming;
+
+  const films = useInfiniteQuery({
+    queryKey: ['films', locale, genre, sort, kind, upcoming],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        publicApi.GET('/api/v1/films', {
+          params: {
+            query: {
+              locale,
+              genre,
+              sort: SORTS[sort],
+              kind: kind && KINDS[kind],
+              upcoming: String(upcoming),
+              cursor: pageParam,
+            },
+          },
+        }),
+      ),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+    ...(!filtered && { initialData: { pages: [first], pageParams: [''] } }),
+    placeholderData: (previous) => previous,
+  });
+
+  const change = (name: string, value: string | null) => {
+    const next = new URLSearchParams(address);
+    if (value === null) next.delete(name);
+    else next.set(name, value);
+    router.replace(next.size > 0 ? `${path}?${next}` : path, { scroll: false });
+  };
+
+  const list = films.data?.pages.flatMap((page) => page.films) ?? [];
+  const select =
+    'h-12 rounded-full border-[1.5px] border-line bg-surface pr-3 pl-4 hover:border-muted';
+
+  return (
+    <div className="grid gap-7">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <label className="flex items-center gap-3">
+          <span className="text-sm text-muted">{t.catalogue.sort}</span>
+          <select
+            value={sort}
+            onChange={(event) =>
+              change('ordine', event.target.value === 'nota' ? null : event.target.value)
+            }
+            className={select}
+          >
+            <option value="nota">{t.catalogue.byRating}</option>
+            <option value="an">{t.catalogue.byYear}</option>
+            <option value="recent">{t.catalogue.byAge}</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-3">
+          <span className="text-sm text-muted">{t.catalogue.kind}</span>
+          <select
+            value={kind ?? ''}
+            onChange={(event) => change('tip', event.target.value || null)}
+            className={select}
+          >
+            <option value="">{t.catalogue.everything}</option>
+            <option value="filme">{t.catalogue.onlyFilms}</option>
+            <option value="seriale">{t.catalogue.onlySeries}</option>
+          </select>
+        </label>
+        <label className="flex min-h-12 cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            checked={upcoming}
+            onChange={(event) => change('premiere', event.target.checked ? 'da' : null)}
+            className="size-5 accent-(--accent)"
+          />
+          {t.catalogue.upcoming}
+        </label>
+      </div>
+
+      {films.isError && (
+        <Empty title={errorText(films.error, t, locale)}>
+          <button type="button" onClick={() => films.refetch()} className={button('plain')}>
+            {t.errors.retry}
+          </button>
+        </Empty>
+      )}
+      {films.isSuccess && list.length === 0 && (
+        <Empty title={t.catalogue.empty} text={t.catalogue.emptyText}>
+          <button
+            type="button"
+            onClick={() => router.replace(path, { scroll: false })}
+            className={button('plain')}
+          >
+            {t.catalogue.clear}
+          </button>
+        </Empty>
+      )}
+      <div aria-busy={films.isFetching} className={films.isPlaceholderData ? 'opacity-50' : ''}>
+        <TicketGrid films={list} locale={locale} />
+      </div>
+      {films.hasNextPage && (
+        <button
+          type="button"
+          onClick={() => films.fetchNextPage()}
+          disabled={films.isFetchingNextPage}
+          className={button('plain', 'mx-auto mt-3')}
+        >
+          {t.catalogue.more}
+        </button>
+      )}
+    </div>
+  );
+}
