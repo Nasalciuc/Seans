@@ -9,15 +9,12 @@ import { RETRY_DELAYS_MS } from './events.js';
 import { type GrpcHandlers, type GrpcService, toGrpcStatus } from './grpc.js';
 import { createLogger } from './logger.js';
 
-/**
- * Integration tests run against real servers. Locally they come from
- * `docker compose up`, in CI from service containers.
- */
+/** Integration tests run against real servers: those of `pnpm infra`, or others if told so. */
 export const testUrls = {
   postgres: process.env.TEST_POSTGRES_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/postgres',
   redis: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6379/15',
   rabbitmq: process.env.TEST_RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
-  mailpit: process.env.TEST_MAILPIT_URL ?? 'http://127.0.0.1:8025',
+  mailpit: process.env.TEST_MAILPIT_URL ?? 'http://127.0.0.1:8026',
 };
 
 export const testLogger = createLogger({

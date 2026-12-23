@@ -161,14 +161,20 @@ export class SessionService implements OnModuleInit, OnApplicationShutdown {
     );
   }
 
-  /** True if the session was found open. A token never outlives what is written here. */
+  /**
+   * True if the session was found open. A token never outlives what is written here: two renewals
+   * can end in the other order, and then the later end stays.
+   */
   private async renew(
     { expiresAt, ...changes }: { expiresAt: number; generation?: number; rotatedAt?: SQL },
     where: SQL | undefined,
   ): Promise<boolean> {
     const found = await this.db
       .update(sessions)
-      .set({ ...changes, expiresAt: new Date(expiresAt * 1000) })
+      .set({
+        ...changes,
+        expiresAt: sql`greatest(${sessions.expiresAt}, to_timestamp(${expiresAt}))`,
+      })
       .where(and(where, isNull(sessions.revokedAt)))
       .returning({ id: sessions.id });
     return found.length > 0;

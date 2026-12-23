@@ -163,6 +163,28 @@ it('does not log out in the middle of a renewal, which would bring the cookies b
   expect(await session.getToken()).toBeNull();
 });
 
+it('gives nothing to whoever was here before a login that went first', async () => {
+  browser.locks = locks;
+  let enterCode = () => {};
+  const login = session.logIn(
+    () =>
+      new Promise((resolve) => {
+        enterCode = () => {
+          page.cookie = ION;
+          resolve(body('of-ion'));
+        };
+      }),
+  );
+  // Ana's renewal waits behind it, and by the time its turn comes there is a token, of Ion's.
+  const ana = session.getToken();
+  await vi.advanceTimersByTimeAsync(50);
+  enterCode();
+  await login;
+  expect(await ana).toBeNull();
+  expect(await session.getToken()).toBe('of-ion');
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it('can forget a session that only this browser still believes in', async () => {
   session.forgetSession();
   expect(session.getAccount()).toBeNull();

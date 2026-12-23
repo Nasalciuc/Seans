@@ -2,12 +2,14 @@
 // Creates .secrets/ for docker compose and for local development. Existing files are kept,
 // so running it again after a new secret is introduced only adds what is missing.
 import { createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const folder = process.argv[2] ?? fileURLToPath(new URL('../.secrets/', import.meta.url));
-mkdirSync(folder, { recursive: true, mode: 0o700 });
+mkdirSync(folder, { recursive: true });
+// Also when it was there before. The files inside can be read by anyone who gets this far.
+chmodSync(folder, 0o700);
 
 const pathOf = (name) => join(folder, name);
 const random = (bytes = 32) => randomBytes(bytes).toString('base64url');

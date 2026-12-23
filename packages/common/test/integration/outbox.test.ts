@@ -15,6 +15,7 @@ import {
 } from '../../src/testing.js';
 
 const film = { filmId: 'f-1', slug: 'sintel', releaseAt: undefined };
+const rating = { filmId: 'f-1', votes: 7, average: 8, weighted: 7 };
 
 describe('outbox', () => {
   /** Events of these tests only: other tests use the same broker. */
@@ -22,6 +23,7 @@ describe('outbox', () => {
   const bus = new EventBus(testUrls.rabbitmq, uniqueName('sender'), testLogger, options);
   /** Connected to nothing, like a bus whose broker is down. */
   const cutOff = new EventBus('amqp://127.0.0.1:1', uniqueName('sender'), testLogger, options);
+  /** The only service there is, and it takes nothing but films. */
   const service = uniqueName('receiver');
   const receiver = new EventBus(testUrls.rabbitmq, service, testLogger, options);
   const received: { id: string; slug: string }[] = [];
@@ -42,6 +44,14 @@ describe('outbox', () => {
         id uuid PRIMARY KEY DEFAULT uuidv7(), "type" text NOT NULL, data jsonb NOT NULL,
         occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(), locked_until timestamptz,
         published_at timestamptz)`);
+    await receiver.subscribe(
+      {
+        'catalog.film.published': async ({ id, data }) => {
+          received.push({ id, slug: data.slug });
+        },
+      },
+      { prefetch: 1 },
+    );
   });
   beforeEach(async () => {
     received.length = 0;
@@ -70,24 +80,27 @@ describe('outbox', () => {
     expect(await pending()).toBe(0);
   });
 
-  it('keeps an event for as long as no service has a queue for it', async () => {
+  it('keeps an event that no service takes yet, without holding up the others', async () => {
+    await addToOutbox(handle.db, 'rating.film.updated', rating);
     await addToOutbox(handle.db, 'catalog.film.published', film);
-    await expect(relay().publishBatch()).rejects.toThrow('no queue');
+    await expect(relay().publishBatch()).rejects.toThrow('no queue takes rating.film.updated');
     expect(await pending()).toBe(1);
+    await eventually(async () => expect(received).toMatchObject([{ slug: 'sintel' }]));
 
-    // From here on, for the tests below too, there is one.
-    await receiver.subscribe(
-      {
-        'catalog.film.published': async ({ id, data }) => {
-          received.push({ id, slug: data.slug });
-        },
+    const name = uniqueName('late');
+    const late = new EventBus(testUrls.rabbitmq, name, testLogger, options);
+    const votes: number[] = [];
+    await late.subscribe({
+      'rating.film.updated': async ({ data }) => {
+        votes.push(data.votes);
       },
-      { prefetch: 1 },
-    );
+    });
     await endLease();
     await relay().publishBatch();
     expect(await pending()).toBe(0);
-    await eventually(async () => expect(received).toMatchObject([{ slug: 'sintel' }]));
+    await eventually(async () => expect(votes).toEqual([7]));
+    await late.close();
+    await deleteQueues(name);
   });
 
   it('publishes in order and marks what was sent', async () => {

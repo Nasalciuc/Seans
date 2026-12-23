@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { type AddressInfo, connect, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
@@ -14,7 +15,8 @@ import {
 } from '@seans/common/testing';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readConfig } from '../../src/config.js';
+import { type Config, readConfig } from '../../src/config.js';
+import { Mailer } from '../../src/mailer.js';
 import { serviceOptions } from '../../src/notification.module.js';
 
 interface Message {
@@ -34,7 +36,7 @@ const smtp = createServer((socket) => {
   socket.on('error', () => {});
   if (road.hangUps > 0) {
     road.hangUps -= 1;
-    socket.destroy();
+    setTimeout(() => socket.destroy(), road.delayMs);
     return;
   }
   const real = new URL(process.env.TEST_SMTP_URL ?? 'smtp://127.0.0.1:1025');
@@ -140,6 +142,42 @@ describe('notification', () => {
     await deliver(request(email, 'ro'));
     expect(await inboxOf(email)).toHaveLength(1);
   });
+
+  it('gives back only its own claim when the send fails', async () => {
+    const email = newEmail();
+    const [ok, retried] = [await finished('ok'), await finished('retried')];
+    Object.assign(road, { hangUps: 1, delayMs: 300 });
+    const id = crypto.randomUUID();
+    await sender.publish('auth.otp.requested', request(email, 'ro'), { id });
+
+    // While it waits for the mail server, its claim runs out and another instance takes over.
+    const theirs = await eventually(async () => {
+      const { rows } = await db.query(
+        `UPDATE deliveries SET claimed_until = now() + interval '900 milliseconds'
+         WHERE event_id = $1 RETURNING claimed_until`,
+        [id],
+      );
+      if (rows.length === 0) throw new Error('not claimed yet');
+      return rows;
+    });
+    await eventually(async () => expect(await finished('retried')).toBe(retried + 1));
+    road.delayMs = 0;
+    const kept = await db.query('SELECT claimed_until FROM deliveries WHERE event_id = $1', [id]);
+    expect(kept.rows).toEqual(theirs);
+
+    await eventually(async () => expect(await finished('ok')).toBe(ok + 1), 10_000);
+    expect(await inboxOf(email)).toHaveLength(1);
+  }, 15_000);
+
+  it('gives up on a mail server that takes the call and then says nothing', async () => {
+    const silent = createServer().listen(0, '127.0.0.1');
+    await once(silent, 'listening');
+    const { port } = silent.address() as AddressInfo;
+    const mailer = new Mailer({ SMTP_URL: `smtp://127.0.0.1:${port}` } as Config);
+    const mail = { to: newEmail(), subject: 'Cod', text: '048215', html: '048215' };
+    await expect(mailer.send(mail)).rejects.toThrow('Greeting never received');
+    silent.close();
+  }, 8000);
 
   it('does not send a code that has already expired', async () => {
     const email = newEmail();

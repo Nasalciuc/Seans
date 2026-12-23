@@ -1,3 +1,4 @@
+import { alone } from '../lib/alone';
 import { backoff, sleep } from '../lib/backoff';
 import { ApiError } from './error';
 
@@ -18,6 +19,10 @@ interface Token {
 
 const REFRESH_URL = '/auth/refresh';
 const MAX_ATTEMPTS = 3;
+/** Whoever changes the session makes the others wait, in every tab. */
+const TIMEOUT_MS = 10_000;
+/** The same lock for everything that changes the cookies. */
+const SESSION = 'session';
 /** A token about to expire could die on the way to the server. */
 const MARGIN_MS = 20_000;
 
@@ -82,11 +87,14 @@ export function dropToken(refused: string): void {
   if (token?.value === refused) token = null;
 }
 
-/** `verify` trades a code for a token, and the answer replaces the cookies. */
+/**
+ * `verify` trades a code for a token, and the answer replaces the cookies. A renewal or a logout
+ * that is on its way ends first: afterwards it would bring the old cookies back.
+ */
 export async function logIn(
   verify: () => Promise<{ accessToken: string; expiresAt: string }>,
 ): Promise<void> {
-  await alone(async () => {
+  await alone(SESSION, async () => {
     const { accessToken, expiresAt } = await verify();
     const account = getAccount() ?? '';
     remember({ value: accessToken, expiresAt: Date.parse(expiresAt), account });
@@ -95,8 +103,8 @@ export async function logIn(
 
 /** Throws if the server did not close the session. Then the person is still logged in. */
 export async function logOut(): Promise<void> {
-  await alone(async () => {
-    const response = await fetch(REFRESH_URL, { method: 'DELETE' }).catch(() => null);
+  await alone(SESSION, async () => {
+    const response = await ask('DELETE');
     if (!response?.ok) throw new ApiError(response?.status ?? 0, 'logout_failed');
     remember(null);
   });
@@ -109,16 +117,13 @@ export function forgetSession(): void {
   remember(null);
 }
 
-/**
- * Whatever changes the cookies happens one at a time, in all tabs. A renewal that ends after a
- * logout would bring the cookies back.
- */
-const alone = <T>(work: () => Promise<T>): Promise<T> =>
-  'locks' in navigator ? navigator.locks.request('seans.session', work) : work();
+/** Null if there was no answer. */
+const ask = (method: 'POST' | 'DELETE'): Promise<Response | null> =>
+  fetch(REFRESH_URL, { method, signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
 
 async function renew(account: string): Promise<string | null> {
   for (let attempt = 1; ; attempt++) {
-    const answer = await alone(() => askForToken(account));
+    const answer = await alone(SESSION, () => askForToken(account));
     if ('token' in answer) return answer.token;
     if (attempt === MAX_ATTEMPTS) throw new Error('the session cannot be renewed now');
     await sleep(backoff(attempt - 1, answer.retryAfterSeconds));
@@ -128,11 +133,12 @@ async function renew(account: string): Promise<string | null> {
 type Answer = { token: string | null } | { retryAfterSeconds: number | undefined };
 
 async function askForToken(account: string): Promise<Answer> {
-  // While this tab waited for its turn, another one may have done it, or the person has left.
-  if (isUsable(token)) return { token: token.value };
+  // While this waited for its turn, the person may have left, and somebody else may be here with
+  // a token of their own. Or another tab has already done it.
   if (getAccount() !== account) return { token: null };
+  if (isUsable(token)) return { token: token.value };
 
-  const response = await fetch(REFRESH_URL, { method: 'POST' }).catch(() => null);
+  const response = await ask('POST');
   if (response?.status === 401) {
     remember(null);
     return { token: null };

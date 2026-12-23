@@ -93,8 +93,9 @@ export class VotesRepository {
               WITH ORDINALITY AS t (before, change, value)
           ),
           version = total.version + 1,
-          -- The time after the row was locked, so that a later version never has an earlier one.
-          changed_at = clock_timestamp()`);
+          -- The catalogue tells a newer rating by its time, in whole milliseconds. So each version
+          -- is at least one later than the one before, even if the clock was set back.
+          changed_at = greatest(clock_timestamp(), total.changed_at + interval '1 millisecond')`);
     });
   }
 

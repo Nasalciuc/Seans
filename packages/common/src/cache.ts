@@ -33,8 +33,11 @@ export interface CachePolicy {
 
 /** Longer than any load: the database gives up after 2 seconds of waiting and 2 of work. */
 const REFRESH_LOCK_MS = 10_000;
-/** Longer than any value is kept, so nothing old outlives the mark that made it invalid. */
-const MARK_SECONDS = 24 * 60 * 60;
+const HOUR_MS = 60 * 60 * 1000;
+/** No value is kept longer, whatever its policy says. */
+const LONGEST_MS = 24 * HOUR_MS;
+/** A mark outlives every value it made invalid, also one that was still loading back then. */
+const MARK_MS = LONGEST_MS + HOUR_MS;
 
 /** One second, give or take 10%. */
 const jitterMs = () => 900 + Math.random() * 200;
@@ -59,7 +62,12 @@ export class ReadThroughCache {
     private readonly logger: Logger,
   ) {}
 
-  async get<T>(key: string, policy: CachePolicy, load: () => Promise<T>): Promise<Stored<T>> {
+  /** For "there is no such thing", `load` gives null: JSON has no `undefined`. */
+  async get<T extends NonNullable<unknown> | null>(
+    key: string,
+    policy: CachePolicy,
+    load: () => Promise<T>,
+  ): Promise<Stored<T>> {
     const { entry, mark } = await this.read<T>(key, policy.group ?? key);
     if (!entry) return this.loadOnce(key, mark, policy, load);
     if (entry.freshUntil > Date.now()) {
@@ -75,7 +83,7 @@ export class ReadThroughCache {
   async forget(...names: string[]): Promise<void> {
     const mark = crypto.randomUUID();
     const change = this.redis.multi();
-    for (const name of names) change.set(markKey(name), mark, 'EX', MARK_SECONDS).del(name);
+    for (const name of names) change.set(markKey(name), mark, 'PX', MARK_MS).del(name);
     await change.exec().catch((error) => {
       this.logger.warn({ err: error, names }, 'the cache keeps old values for a while');
     });
@@ -144,7 +152,7 @@ export class ReadThroughCache {
     const { ttlSeconds, missingTtlSeconds = ttlSeconds } = policy;
     const ttlMs = (value === null ? missingTtlSeconds : ttlSeconds) * jitterMs();
     const entry: Entry<T> = { value, mark, freshUntil: Date.now() + ttlMs };
-    const expiresIn = Math.ceil(ttlMs + policy.staleSeconds * 1000);
+    const expiresIn = Math.min(Math.ceil(ttlMs + policy.staleSeconds * 1000), LONGEST_MS);
     await this.redis.set(key, JSON.stringify(entry), 'PX', expiresIn).catch(() => {});
   }
 }

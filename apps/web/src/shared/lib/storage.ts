@@ -1,25 +1,40 @@
-/** What the browser refused to keep. It lives here for as long as the page is open. */
-const refused = new Map<string, unknown>();
+/**
+ * localStorage that never throws: it can be full, or blocked. What it refuses is kept in memory,
+ * for as long as the page is open.
+ */
+const refused = new Map<string, string>();
 
-/** localStorage that never throws: it can be full, blocked or full of someone else's data. */
-export function readStored<T>(key: string, fallback: T): T {
-  if (refused.has(key)) return refused.get(key) as T;
+function attempt<T>(work: () => T, otherwise: T): T {
   try {
-    const raw = localStorage.getItem(key);
-    return raw === null ? fallback : (JSON.parse(raw) as T);
+    return work();
   } catch {
-    return fallback;
+    return otherwise;
   }
 }
 
-export function writeStored(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-    refused.delete(key);
-  } catch {
-    refused.set(key, value);
-  }
+export function storedKeys(): string[] {
+  const kept = attempt(
+    () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? ''),
+    [],
+  );
+  return [...kept, ...refused.keys()];
 }
 
-/** False if it will be gone when the page is closed. */
-export const outlivesPage = (key: string): boolean => !refused.has(key);
+export const readStored = (key: string): string | null =>
+  refused.get(key) ?? attempt(() => localStorage.getItem(key), null);
+
+export function store(key: string, value: string): void {
+  const isKept = attempt(() => {
+    localStorage.setItem(key, value);
+    return true;
+  }, false);
+  if (!isKept) refused.set(key, value);
+}
+
+export function removeStored(key: string): void {
+  refused.delete(key);
+  attempt(() => localStorage.removeItem(key), undefined);
+}
+
+/** False if something will be gone when the page is closed. */
+export const isEverythingKept = (): boolean => refused.size === 0;

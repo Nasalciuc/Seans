@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { loginLink } from '@/shared/lib/login-link';
 import { useAccount } from '@/shared/lib/use-session';
 import { button } from '@/shared/ui/button';
@@ -16,8 +17,15 @@ export function Watchlist() {
   const account = useAccount();
   const list = useWatchlist();
   const pending = usePendingToggles();
+  const { mutateAsync } = useToggleWatchlist();
   // Here and not in each ticket: a ticket goes away at once, and its problem would go with it.
-  const toggle = useToggleWatchlist();
+  // And not from the mutation, which only knows about the last ticket.
+  const [problem, setProblem] = useState<Error | null>(null);
+  const remove = (filmId: string) => {
+    if (!account) return;
+    setProblem(null);
+    mutateAsync({ account, filmId, add: false }).catch(setProblem);
+  };
 
   if (account === null) {
     return (
@@ -42,7 +50,7 @@ export function Watchlist() {
   const films = list.data.films.filter((film) => pending.get(film.id) !== false);
   return (
     <div className="grid gap-6">
-      <Problem error={toggle.error} />
+      <Problem error={problem} />
       {films.length === 0 ? (
         <Empty title={t.watchlist.empty} text={t.watchlist.emptyText}>
           <Link href={`/${locale}/filme`} className={button('primary')}>
@@ -56,7 +64,7 @@ export function Watchlist() {
               <Ticket film={film} locale={locale} />
               <button
                 type="button"
-                onClick={() => toggle.mutate({ account, filmId: film.id, add: false })}
+                onClick={() => remove(film.id)}
                 aria-label={`${t.watchlist.remove}: ${film.title}`}
                 className={button('quiet', 'text-sm')}
               >
