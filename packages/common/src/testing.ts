@@ -38,14 +38,22 @@ export async function createTestDatabase(migrationsFolder?: string) {
       await client.end();
     }
   };
-  await admin(`CREATE DATABASE ${name}`);
-  // As on the real server (infra/postgres): with the default, meant for spinning disks, the
-  // planner reads whole tables where an index is ten times faster.
-  await admin(`ALTER DATABASE ${name} SET random_page_cost = 1.1`);
   const url = new URL(testUrls.postgres);
   url.pathname = `/${name}`;
-  if (migrationsFolder) await runMigrations(migrationsFolder, url.href);
-  return { url: url.href, drop: () => admin(`DROP DATABASE ${name} WITH (FORCE)`) };
+  const drop = () => admin(`DROP DATABASE ${name} WITH (FORCE)`);
+
+  await admin(`CREATE DATABASE ${name}`);
+  try {
+    // As on the real server (infra/postgres): with the default, meant for spinning disks, the
+    // planner reads whole tables where an index is ten times faster.
+    await admin(`ALTER DATABASE ${name} SET random_page_cost = 1.1`);
+    if (migrationsFolder) await runMigrations(migrationsFolder, url.href);
+  } catch (error) {
+    // Nobody else knows that it exists.
+    await drop().catch(() => undefined);
+    throw error;
+  }
+  return { url: url.href, drop };
 }
 
 /** A broker with nothing in it, whatever else runs on this server; `drop` removes it. */
@@ -125,18 +133,27 @@ export async function countHandled(type: EventType, outcome = 'ok'): Promise<num
   return counted?.value ?? 0;
 }
 
-/** Sends an event, and waits until the service that takes it is done with it. */
-export async function deliver<T extends EventType>(
+let delivery: Promise<unknown> = Promise.resolve();
+
+/**
+ * Sends an event, and waits until the service that takes it is done with it. One at a time: what
+ * is handled is only counted, so two events of a type could not be told apart.
+ */
+export function deliver<T extends EventType>(
   bus: EventBus,
   type: T,
   data: EventData<T>,
   options?: PublishOptions,
 ): Promise<void> {
-  const before = await countHandled(type);
-  await bus.publish(type, data, options);
-  await eventually(async () => {
-    if ((await countHandled(type)) === before) throw new Error(`${type} is not handled yet`);
+  const next = delivery.then(async () => {
+    const before = await countHandled(type);
+    await bus.publish(type, data, options);
+    await eventually(async () => {
+      if ((await countHandled(type)) === before) throw new Error(`${type} is not handled yet`);
+    });
   });
+  delivery = next.catch(() => undefined);
+  return next;
 }
 
 export type FakeHandlers<S extends GrpcService> = {
