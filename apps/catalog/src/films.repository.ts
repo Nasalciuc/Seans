@@ -32,6 +32,7 @@ export interface FilmCard {
   ratingAverage: number;
   ratingWeighted: number;
   releaseAt: Date | null;
+  releaseVersion: number;
   posterUrl: string | null;
   art: PosterArt | null;
   openLicence: boolean;
@@ -253,28 +254,32 @@ export class FilmsRepository {
     return this.db.transaction(async (tx) => {
       const [film] = await tx
         .update(films)
-        .set({ status: 'published', releaseAt: releaseAt ?? null })
+        .set({
+          status: 'published',
+          releaseAt: releaseAt ?? null,
+          releaseVersion: sql`${films.releaseVersion} + 1`,
+        })
         .where(eq(films.id, filmId))
-        .returning({ slug: films.slug });
+        .returning({ slug: films.slug, version: films.releaseVersion });
       if (!film) return null;
-      await addToOutbox(tx, 'catalog.film.published', { filmId, slug: film.slug, releaseAt });
+      await addToOutbox(tx, 'catalog.film.published', { filmId, releaseAt, ...film });
       return film.slug;
     });
   }
 
-  /** Events can come twice or out of order: only a newer rating replaces the one we have. */
+  /** Only a newer rating replaces the one we have. */
   async saveRating(rating: {
     filmId: string;
     votes: number;
     average: number;
     weighted: number;
-    ratedAt: Date;
+    version: number;
   }): Promise<void> {
-    const { filmId, votes, average, weighted, ratedAt } = rating;
+    const { filmId, votes, average, weighted, version } = rating;
     await this.db
       .update(films)
-      .set({ votes, ratingAverage: average, ratingWeighted: weighted, ratedAt })
-      .where(and(eq(films.id, filmId), lt(films.ratedAt, ratedAt)));
+      .set({ votes, ratingAverage: average, ratingWeighted: weighted, ratingVersion: version })
+      .where(and(eq(films.id, filmId), lt(films.ratingVersion, version)));
   }
 
   private cards(locale: Locale) {
@@ -307,6 +312,7 @@ const cardColumns = (locale: Locale) => ({
   ratingAverage: films.ratingAverage,
   ratingWeighted: films.ratingWeighted,
   releaseAt: films.releaseAt,
+  releaseVersion: films.releaseVersion,
   posterUrl: films.posterUrl,
   art: films.art,
   openLicence: films.openLicence,

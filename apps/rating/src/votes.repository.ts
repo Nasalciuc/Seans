@@ -81,8 +81,8 @@ export class VotesRepository {
         WITH due AS (
           DELETE FROM ${voteDeltas} WHERE counts_at <= now() RETURNING film_id, value, delta
         )
-        INSERT INTO ${filmStats} AS total (film_id, votes, sum, histogram, changed_at)
-        SELECT film_id, sum(delta), sum(delta * value), ARRAY[${VOTES_PER_VALUE}], now()
+        INSERT INTO ${filmStats} AS total (film_id, votes, sum, histogram)
+        SELECT film_id, sum(delta), sum(delta * value), ARRAY[${VOTES_PER_VALUE}]
         FROM due GROUP BY film_id
         ON CONFLICT (film_id) DO UPDATE SET
           votes = total.votes + excluded.votes,
@@ -92,10 +92,7 @@ export class VotesRepository {
             FROM unnest(total.histogram, excluded.histogram)
               WITH ORDINALITY AS t (before, change, value)
           ),
-          version = total.version + 1,
-          -- The catalogue tells a newer rating by its time, in whole milliseconds. So each version
-          -- is at least one later than the one before, even if the clock was set back.
-          changed_at = greatest(clock_timestamp(), total.changed_at + interval '1 millisecond')`);
+          version = total.version + 1`);
     });
   }
 

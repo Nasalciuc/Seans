@@ -1,1 +1,0 @@
-ALTER TABLE "outbox" ALTER COLUMN "occurred_at" SET DEFAULT clock_timestamp();

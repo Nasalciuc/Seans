@@ -38,10 +38,11 @@ CREATE TABLE "films" (
 	"external_ratings" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"status" "film_status" DEFAULT 'draft' NOT NULL,
 	"release_at" timestamp with time zone,
+	"release_version" integer DEFAULT 0 NOT NULL,
 	"votes" integer DEFAULT 0 NOT NULL,
 	"rating_average" double precision DEFAULT 0 NOT NULL,
 	"rating_weighted" double precision DEFAULT 0 NOT NULL,
-	"rated_at" timestamp with time zone DEFAULT 'epoch' NOT NULL,
+	"rating_version" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "films_slug_unique" UNIQUE("slug"),
@@ -58,7 +59,7 @@ CREATE TABLE "outbox" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"type" text NOT NULL,
 	"data" jsonb NOT NULL,
-	"occurred_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"occurred_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 	"locked_until" timestamp with time zone,
 	"published_at" timestamp with time zone
 );

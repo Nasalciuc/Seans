@@ -30,6 +30,7 @@ const film: Film = {
   rating: { votes: 10, average: 8, weighted: 7.4 },
   releaseAt: new Date('2026-12-24T18:00:00Z'),
   openLicence: true,
+  releaseVersion: 1,
 };
 const details = {
   film,
