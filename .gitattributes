@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.woff2 binary
+**/src/gen/** linguist-generated=true
+apps/*/drizzle/meta/** linguist-generated=true
+pnpm-lock.yaml linguist-generated=true

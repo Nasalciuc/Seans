@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  auto_review:
+    # Larger work arrives as a stack: each pull request starts from the one before it.
+    base_branches: [".*"]
+  # Written by tools. What they are made from is reviewed.
+  path_filters:
+    - "!**/schema.gen.ts"
+    - "!**/openapi.json"
+    - "!**/drizzle/meta/**"

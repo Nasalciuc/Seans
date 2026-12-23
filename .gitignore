@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# local secrets and state
+.env
+.env.*
+# addresses on this computer, nothing secret
+!apps/web/.env.development
+.secrets/
+
+# test output
+test-results/
+playwright-report/
+
+.DS_Store
+.idea/
+.vscode/
