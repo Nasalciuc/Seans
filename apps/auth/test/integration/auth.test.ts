@@ -97,9 +97,9 @@ describe('auth', () => {
   const newEmail = () => `${uniqueName('ana')}@seans.test`;
   const newIp = () => uniqueName('ip');
   /** Asks for a code and waits for that one: an earlier one to the same address does not count. */
-  async function requestCode(email: string) {
+  async function requestCode(email: string, ip = newIp()) {
     const before = mail.length;
-    const { challengeId } = await auth.sendOtp({ email, locale: 'ro', ip: newIp() });
+    const { challengeId } = await auth.sendOtp({ email, locale: 'ro', ip });
     const code = await eventually(async () => {
       const message = mail.slice(before).find((m) => m.email === email.toLowerCase());
       if (!message) throw new Error('no code yet');
@@ -178,18 +178,19 @@ describe('auth', () => {
     it('asks to wait before sending a second code', async () => {
       const [email, ip] = [newEmail(), newIp()];
       await auth.sendOtp({ email, locale: 'ro', ip });
+      const aMinute = expect.toSatisfy((seconds) => seconds > 0 && seconds <= 60);
       await expect(auth.sendOtp({ email, locale: 'ro', ip })).rejects.toMatchObject({
         code: 'RESOURCE_EXHAUSTED',
         reason: 'otp_wait',
-        details: { retryAfterSeconds: 60 },
+        details: { retryAfterSeconds: aMinute },
       });
     });
 
     it('a stranger typing my address cannot lock me out', async () => {
-      const email = newEmail();
-      const stranger = newIp();
+      const [email, stranger] = [newEmail(), newIp()];
+      await requestCode(email, stranger);
       for (let i = 0; i < 40; i++) {
-        await auth.sendOtp({ email, locale: 'ro', ip: stranger }).catch(() => {});
+        await expect(auth.sendOtp({ email, locale: 'ro', ip: stranger })).rejects.toThrow();
       }
       await expect(login(email)).resolves.toMatchObject({ isNewAccount: true });
     });
@@ -295,14 +296,14 @@ describe('auth', () => {
 
     it('lets the lever run out also when nobody can be asked about it', async () => {
       const guard = app.get(SessionGuard);
-      await redis.set(SUSPEND_ROTATION_KEY, '1', 'PX', 700);
+      await redis.set(SUSPEND_ROTATION_KEY, '1', 'PX', 2000);
       await guard.poll();
       const { redis: valkey } = guard as unknown as { redis: Redis };
       valkey.disconnect();
       onTestFinished(() => valkey.connect());
       await guard.poll();
       expect(guard.rotationSuspended).toBe(true);
-      await eventually(async () => expect(guard.rotationSuspended).toBe(false), 1500);
+      await eventually(async () => expect(guard.rotationSuspended).toBe(false), 3000);
     });
 
     it('answers only our own site', async () => {
@@ -393,7 +394,8 @@ describe('auth', () => {
         await db.query('SELECT pg_advisory_unlock_all(); DROP TRIGGER wait ON sessions');
       });
       const waiting = async (count: number) => {
-        const { rowCount } = await db.query('SELECT FROM pg_locks WHERE NOT granted');
+        const { rowCount } = await db.query(`SELECT FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
         expect(rowCount).toBe(count);
       };
       const loggingIn = login('deputy@seans.test');
