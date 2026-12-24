@@ -1,4 +1,4 @@
-import { expect, test } from '../support';
+import { expect, expectProblem, test } from '../support';
 
 test('the programme opens with the next premiere, and the clock is running', async ({ page }) => {
   // It must not begin during the test, whatever the hour is here.
@@ -73,6 +73,18 @@ test('search forgives typos and works in both languages', async ({ page }) => {
   await page.getByRole('link', { name: 'Caută un film' }).click();
   await expect(box).toHaveValue('');
   await expect(page.getByRole('heading', { name: /Nu am găsit nimic/ })).toHaveCount(0);
+});
+
+test('a search that did not work can be tried again', async ({ page, problems }) => {
+  const search = '**/api/v1/search?*';
+  await page.route(search, (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/ro/cauta?q=sintel');
+  await expect(page.getByText('Nu a mers.')).toBeVisible();
+  await page.unroute(search);
+  await page.getByRole('button', { name: 'Încearcă din nou' }).click();
+  await expect(page.getByRole('link', { name: /Sintel/ })).toBeVisible();
+  await expect(page.getByText('Nu a mers.')).toHaveCount(0);
+  await expectProblem(problems, /status of 503 .*\/api\/v1\/search\?/);
 });
 
 test('the other language is one press away, on the same page', async ({ page }) => {
