@@ -65,6 +65,8 @@ test('films can be found by genre, order and kind, and the address remembers', a
   const late = page.waitForResponse(byYear);
   letItCome();
   await (await late).finished();
+  // A page with nothing left to do has read that list as well.
+  await page.evaluate(() => new Promise<void>((idle) => requestIdleCallback(() => idle())));
   await expect(tickets).toHaveCount(1);
 
   // A choice shows at once, and does not jump back until the address has changed.
@@ -287,11 +289,11 @@ test('the lights go down for every text at once', async ({ page }) => {
       return { name, word, texts };
     });
     button.click();
-    // Stopped halfway, so it does not matter how busy this computer is.
+    // Each stopped at its own half, so it does not matter how busy this computer is.
     const changes = document.documentElement.getAnimations() as CSSTransition[];
     for (const change of changes) {
       change.pause();
-      change.currentTime = 450;
+      change.currentTime = Number(change.effect?.getComputedTiming().duration) / 2;
     }
     return groups.flatMap(({ name, word, texts }) => {
       if (!changes.some(({ transitionProperty }) => transitionProperty === name)) {
