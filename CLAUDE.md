@@ -33,7 +33,7 @@ pnpm --filter @seans/users db:generate   # after a change in that service's sche
 - No HTML depends on who is logged in. Personal data is fetched by the browser.
 - A change in a contract must work with the previous version still running.
 - A new secret goes into `tools/secrets.mjs`, `compose.yaml` and the Zod schema of the service,
-  and is read from a file.
+  and is read from a file. `tests/infra/compose.test.ts` says who may read it.
 
 `tests/infra`, `pnpm boundaries` and `buf breaking` check what can be checked. If one of them
 fails, the rule is probably right.
