@@ -72,12 +72,13 @@ export function useSendVote() {
   });
 }
 
-/** What became of the last vote for this film. */
+/** What became of the last vote for this film. Null is a second try that found nothing to send. */
 export function useVoteOutcome(filmId: string) {
   return useMutationState({
     filters: {
       mutationKey: [VOTES, useAccount()],
-      predicate: ({ state }) => state.status !== 'pending' && state.variables === filmId,
+      predicate: ({ state }) =>
+        state.status !== 'pending' && state.data !== null && state.variables === filmId,
     },
     select: ({ state }) => state as MutationState<Saved | null, Error, string>,
   }).at(-1);
