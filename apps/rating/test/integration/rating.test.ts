@@ -204,6 +204,7 @@ describe('rating', () => {
     });
 
     it('promises no moment that has passed while the vote was waiting', async () => {
+      // Not later: a statement that waits for two seconds is cut short.
       const grownUp = Date.now() + 1500;
       const [filmId, accountId] = [crypto.randomUUID(), bornAt(grownUp - HOUR_MS)];
       // Another vote of the same person is being saved. This one has to wait for it, and the
@@ -219,6 +220,11 @@ describe('rating', () => {
         [filmId],
       );
       const answer = rating.putVote({ filmId, value: 8 }, person(accountId));
+      const isOver = answer.then(
+        () => {},
+        () => {},
+      );
+      onTestFinished(() => isOver);
       await eventually(async () => {
         const { rowCount } = await sql.query(`SELECT FROM pg_locks
           WHERE NOT granted AND transactionid = pg_current_xact_id()::xid`);
