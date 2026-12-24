@@ -31,9 +31,10 @@ export function Search() {
 
   // Wait for a pause in typing, then keep the address in step with what is shown.
   useEffect(() => {
+    const before = written.current;
     const timer = setTimeout(() => {
       // Somebody has just gone back, forward or to another page. That address is not ours to change.
-      if (location.pathname !== path || inAddress() !== written.current) return;
+      if (location.pathname !== path || inAddress() !== before) return;
       const next = text.trim();
       setQuery(next);
       written.current = next;
