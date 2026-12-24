@@ -51,7 +51,11 @@ function decodeEnvelope(content: Buffer): EventEnvelope {
   }
   const codec = codecs[raw.type as EventType];
   if (!codec) throw notForThisVersion(raw.type);
-  return { ...raw, data: codec.fromJSON(raw.data) } as unknown as EventEnvelope;
+  try {
+    return { ...raw, data: codec.fromJSON(raw.data) } as unknown as EventEnvelope;
+  } catch {
+    throw new PermanentError('not_an_event');
+  }
 }
 
 function parseJson(content: Buffer): Record<string, unknown> | null {
