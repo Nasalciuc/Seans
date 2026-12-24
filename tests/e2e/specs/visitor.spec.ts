@@ -69,11 +69,13 @@ test('the list goes on when asked, with every film only once', async ({ page }) 
 
   // The last one has lost a few points since, so the next page begins with it.
   const path = await tickets.last().getAttribute('href');
-  const last = await page.request.get(`/api/v1/films/${path?.split('/').at(-1)}?locale=ro`);
+  const answer = await page.request.get(`/api/v1/films/${path?.split('/').at(-1)}?locale=ro`);
+  const last = (await answer.json()) as { slug: string };
+  expect(path).toBe(`/ro/film/${last.slug}`);
   await page.route('**/api/v1/films?*', async (route) => {
     const response = await route.fetch();
     const next = (await response.json()) as { films: unknown[] };
-    next.films.unshift(await last.json());
+    next.films.unshift(last);
     await route.fulfill({ response, json: next });
   });
   await page.getByRole('button', { name: 'Arată mai multe' }).click();
@@ -177,25 +179,32 @@ test('a film still to come cannot be rated yet', async ({ page }) => {
 });
 
 test('the lights go down for every text at once', async ({ page }) => {
-  await page.goto('/ro/film/sintel');
+  // The button works as soon as the scripts of the page do.
+  await page.goto('/ro/film/sintel', { waitUntil: 'networkidle' });
   const lights = page.getByRole('button', { name: 'Stinge lumina' });
-  const wrong = await lights.evaluate(async (button: HTMLElement) => {
+  const wrong = await lights.evaluate((button: HTMLElement) => {
     const colour = (element: Element) => getComputedStyle(element).color;
     // One plain word in each colour of a text, and with it all that look the same.
     const groups = ['--ink', '--muted'].map((name) => {
       const word = document.body.appendChild(document.createElement('span'));
       word.style.color = `var(${name})`;
-      const before = colour(word);
-      const texts = [...document.querySelectorAll('body *')].filter((e) => colour(e) === before);
-      return { name, word, before, texts };
+      const texts = [...document.querySelectorAll('body *')].filter(
+        (element) => colour(element) === colour(word),
+      );
+      return { name, word, texts };
     });
     button.click();
-    // The lights need 900 ms. This is halfway.
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    return groups.flatMap(({ name, word, before, texts }) => {
-      const now = colour(word);
-      if (now === before) return `${name} has not changed`;
-      const late = texts.filter((text) => text.isConnected && colour(text) !== now);
+    // Stopped halfway, so it does not matter how busy this computer is.
+    const changes = document.documentElement.getAnimations() as CSSTransition[];
+    for (const change of changes) {
+      change.pause();
+      change.currentTime = 450;
+    }
+    return groups.flatMap(({ name, word, texts }) => {
+      if (!changes.some(({ transitionProperty }) => transitionProperty === name)) {
+        return `${name} does not change slowly`;
+      }
+      const late = texts.filter((text) => text.isConnected && colour(text) !== colour(word));
       return late.map((text) => text.outerHTML.slice(0, 80));
     });
   });
