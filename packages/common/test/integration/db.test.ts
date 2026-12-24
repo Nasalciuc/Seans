@@ -31,7 +31,7 @@ async function startWire(address: string) {
       from.on('close', () => to.destroy());
       from.on('error', () => {});
     };
-    const far = createConnection(Number(port), hostname);
+    const far = createConnection(Number(port || 5432), hostname);
     passOn(near, far);
     passOn(far, near);
   }).listen(0);
