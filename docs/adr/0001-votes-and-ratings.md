@@ -10,11 +10,13 @@ and `new` from the same upsert, so two clicks at the same moment cannot both bel
 first. Once a second, one instance takes an advisory lock, deletes the changes that are due and
 adds their sums to `film_stats`.
 
-**What it costs.** The average is up to a second old, plus what the page adds. The person sees
-their own vote at once, from their own data.
+**What it costs.** The average is about a second old, more if the sums take longer or fail, plus
+what the page adds. The person sees their own vote at once, from their own data.
 
 **What else came for free.** A change has a due time. Votes of accounts younger than an hour are
-saved, but count when the account is an hour old, so a script gains nothing by making accounts.
+saved, but count when the account is an hour old, so accounts made in the minute of a premiere
+change nothing in it. A script that waits gets through: this slows it down and no more. The hour is
+the default of `NEW_ACCOUNT_DELAY_SECONDS`, and the demo has none.
 
 **How we know.** `apps/rating/test/integration`: 10,000 votes sent at once, with double clicks and
 changed minds, while three loops add up side by side, each on a connection of its own, as three
