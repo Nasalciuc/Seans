@@ -1,17 +1,21 @@
 # Seans: notes for whoever writes code here
 
-A film release platform on microservices. Code, comments, commits and documents are in English;
-the interface is in Romanian and Russian.
+A film release platform on microservices. `README.md` says what it is, `docs/adr` why it is this
+way. Code, comments, commits and documents are in English; the interface is in Romanian and
+Russian.
 
 ## Commands
 
 ```bash
-pnpm secrets           # once: keys and passwords, in .secrets
+pnpm start             # everything in Docker, with films: http://localhost:8080, emails at :8025
+pnpm secrets           # once: keys and passwords for the next lines, in .secrets
 pnpm infra             # only databases, queue and mailbox: emails at :8026
 pnpm migrate && pnpm dev   # services and site from source: http://localhost:3000
+pnpm seed              # films for `pnpm dev`; again on another day, it moves the premieres
 
 pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every commit
 pnpm test:integration  # needs `pnpm infra`
+pnpm e2e               # needs `pnpm start`, and a browser: see README.md
 
 pnpm gen               # after a change in packages/contracts/proto
 pnpm api               # after a change in the gateway's schemas or routes
@@ -28,11 +32,11 @@ pnpm --filter @seans/users db:generate   # after a change in that service's sche
 - Identity comes from gRPC metadata, set by the gateway. Never from a request body.
 - No HTML depends on who is logged in. Personal data is fetched by the browser.
 - A change in a contract must work with the previous version still running.
-- A new secret goes into `tools/secrets.mjs`, the Zod schema and the `dev.env` of the service. It is
-  read from a file.
+- A new secret goes into `tools/secrets.mjs`, `compose.yaml`, the Zod schema and the `dev.env` of
+  the service, and `READERS` in `tests/infra/compose.test.ts`. It is read from a file.
 
-`pnpm boundaries` and `buf breaking` check what can be checked. If one of them fails, the rule is
-probably right.
+`tests/infra`, `pnpm boundaries` and `buf breaking` check what can be checked. If one of them
+fails, the rule is probably right.
 
 ## Where things are
 

@@ -9,6 +9,8 @@
     "node": ">=26"
   },
   "scripts": {
+    "start": "node tools/secrets.mjs && docker compose up --build --detach --wait && docker compose run --rm --build seed",
+    "stop": "docker compose down",
     "infra": "docker compose -f compose.infra.yaml up --detach --wait",
     "dev": "turbo run dev",
     "build": "turbo run build",
@@ -18,9 +20,11 @@
     "boundaries": "depcruise --config .dependency-cruiser.mjs apps packages",
     "test": "turbo run test",
     "test:integration": "turbo run test:integration --concurrency=1",
+    "e2e": "pnpm --filter @seans/e2e e2e",
     "gen": "turbo run gen",
     "api": "turbo run build --filter=@seans/gateway && pnpm --filter @seans/gateway openapi && pnpm --filter @seans/api-client generate",
     "migrate": "turbo run migrate --concurrency=1",
+    "seed": "pnpm --filter @seans/seed start",
     "secrets": "node tools/secrets.mjs"
   },
   "devDependencies": {

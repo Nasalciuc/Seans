@@ -1,0 +1,44 @@
+# The only door. Every other container is reachable only from inside.
+entryPoints:
+  web:
+    address: ":8080"
+    transport:
+      respondingTimeouts:
+        readTimeout: 15s
+        idleTimeout: 90s
+    # Traefik writes the visitor's address itself, in X-Real-Ip, and ignores what the visitor
+    # claims. Behind a proxy that handles HTTPS or a CDN, list its own addresses here, and only
+    # those. It has to send the visitor's address in X-Real-Ip:
+    # forwardedHeaders:
+    #   trustedIPs: ["10.0.0.5"]
+  ops:
+    address: ":9090"
+
+# Routes are written one by one in a file. The Docker provider would need the Docker socket,
+# and whoever holds that socket owns the machine.
+providers:
+  file:
+    filename: /etc/traefik/routes.yaml
+    watch: false
+
+ping:
+  entryPoint: ops
+metrics:
+  prometheus:
+    entryPoint: ops
+
+log:
+  format: json
+  level: INFO
+# Failures and slow answers only: during a release, one line per request would fill the disk.
+accessLog:
+  format: json
+  filters:
+    statusCodes: ["400-599"]
+    minDuration: 1s
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+  # "X_Forwarded_For" is dropped, so it cannot pass for a header that Traefik writes itself.
+  aliasHeadersStrategy: delete

@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/test-results
+**/playwright-report
+.git
+.secrets
+# Not part of any image. A change here must not build the images again.
+.github
+docs
+infra
+*.md
+compose*.yaml

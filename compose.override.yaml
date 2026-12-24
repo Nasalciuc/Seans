@@ -1,0 +1,65 @@
+# The demo: read by `docker compose up`, left out on a server. Everything that is comfortable
+# here and unsafe there is in this file.
+
+x-container: &container
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 128m
+
+services:
+  # Catches every email: http://localhost:8025. Reachable from this computer only.
+  mailpit:
+    <<: *container
+    restart: unless-stopped
+    image: axllent/mailpit:v1.35.1
+    user: "65532:65532"
+    ports: ["127.0.0.1:8025:8025"]
+    networks: [outbound]
+
+  auth:
+    # http://localhost has no certificate, and some browsers drop secure cookies there.
+    environment: { COOKIE_SECURE: "false", ADMIN_EMAILS: admin@seans.test }
+  gateway:
+    # http://localhost:8080/api/docs
+    environment: { COOKIE_SECURE: "false", API_DOCS: "true" }
+  rating:
+    # On a real site, the votes of a new account count after an hour.
+    environment: { NEW_ACCOUNT_DELAY_SECONDS: "0" }
+
+  # Films, votes and reviews to look at. `pnpm start` runs it once the services are up; it is not
+  # one of them, or `up --wait` would wait for it to be healthy. Running it again only moves the
+  # programme to today.
+  seed:
+    <<: *container
+    profiles: [seed]
+    image: seans/seed:${TAG:-dev}
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+      target: service
+      args: { SERVICE: seed }
+    command: [node, src/main.ts]
+    environment:
+      { CATALOG_URL: "catalog:50053", RATING_URL: "rating:50054", USERS_URL: "users:50052" }
+    networks: [app]
+    healthcheck: { disable: true }
+    depends_on:
+      users: { condition: service_healthy }
+      catalog: { condition: service_healthy }
+      rating: { condition: service_healthy }
+
+  # Real films, once there is a free token in .secrets/tmdb_token:
+  #   docker compose restart catalog && docker compose run --rm tmdb 500
+  tmdb:
+    <<: *container
+    profiles: [tmdb]
+    image: seans/seed:${TAG:-dev}
+    entrypoint: [node, src/tmdb.ts]
+    command: ["500"]
+    environment: { CATALOG_URL: "catalog:50053", TMDB_TOKEN_FILE: /run/secrets/tmdb_token }
+    secrets: [tmdb_token]
+    networks: [app, outbound]
+    healthcheck: { disable: true }
+    depends_on: { catalog: { condition: service_healthy } }

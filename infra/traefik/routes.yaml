@@ -1,0 +1,53 @@
+http:
+  routers:
+    api:
+      rule: PathPrefix(`/api/`)
+      service: gateway
+      middlewares: [per-address, small-bodies, compress]
+    # Straight to auth: when everyone comes back at once, the gateway is not in the way.
+    refresh:
+      rule: PathPrefix(`/auth/refresh`)
+      service: auth
+      middlewares: [per-address, small-bodies]
+    web:
+      rule: PathPrefix(`/`)
+      priority: 1
+      service: web
+      middlewares: [without-cookies, compress]
+
+  middlewares:
+    # Wide on purpose: thousands of people can share one address behind a mobile operator.
+    # The limits that matter are per account, in the gateway.
+    #
+    # The address is the visitor's own. Traefik writes it in X-Real-Ip and removes what a visitor
+    # wrote there, but believes the proxies listed in traefik.yaml. By default it would count
+    # whoever is connected, and behind a proxy that is the same for everyone.
+    per-address:
+      rateLimit:
+        average: 100
+        burst: 200
+        sourceCriterion: { requestHeaderName: X-Real-Ip }
+    # The site makes the same page for everyone and needs none. The refresh cookie would come to
+    # it with every address that only looks as if it were under /auth/refresh.
+    without-cookies:
+      headers: { customRequestHeaders: { Cookie: "" } }
+    small-bodies:
+      buffering:
+        maxRequestBodyBytes: 65536
+    # In order of preference. Brotli makes the scripts of a page a sixth smaller than gzip.
+    compress:
+      compress: { encodings: [br, zstd, gzip] }
+
+  services:
+    gateway:
+      loadBalancer:
+        servers: [{ url: "http://gateway:4000" }]
+        healthCheck: { path: /ready, port: 9090, interval: 5s, timeout: 1s }
+    auth:
+      loadBalancer:
+        servers: [{ url: "http://auth:4001" }]
+        healthCheck: { path: /ready, port: 9090, interval: 5s, timeout: 1s }
+    web:
+      loadBalancer:
+        servers: [{ url: "http://web:3000" }]
+        healthCheck: { path: /ready, port: 9090, interval: 5s, timeout: 1s }
