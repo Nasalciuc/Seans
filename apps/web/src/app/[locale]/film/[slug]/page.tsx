@@ -43,6 +43,8 @@ export default async function FilmPage(props: Props) {
   const { locale, slug, t } = await openPage(props);
   const film = await findFilm(locale, slug);
   const reviews = await getReviews(film.id).catch(() => null);
+  // The first to come after a quiet night gets the page as it was. The browser must know its age.
+  const madeAt = Date.now();
   const upcoming = film.releaseAt !== null && new Date(film.releaseAt) > new Date();
   const genres = film.genres.map((genre) => genreInText(locale, genre.name)).join(', ');
 
@@ -92,7 +94,7 @@ export default async function FilmPage(props: Props) {
           )}
 
           <WatchlistButton filmId={film.id} />
-          {!upcoming && <RatingPanel film={film} />}
+          {!upcoming && <RatingPanel film={film} madeAt={madeAt} />}
 
           {film.externalRatings.length > 0 && (
             <p className="text-sm text-muted">
@@ -131,7 +133,7 @@ export default async function FilmPage(props: Props) {
           <h2 id="recenzii" className="mb-6 font-display text-xl font-semibold">
             {t.film.reviews}
           </h2>
-          <Reviews filmId={film.id} first={reviews} />
+          <Reviews filmId={film.id} first={reviews} madeAt={madeAt} />
         </section>
       )}
     </article>

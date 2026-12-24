@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import clsx from 'clsx';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
@@ -58,6 +59,8 @@ export function Search() {
     placeholderData: (previous) => previous,
   });
   const films = useDeferredValue(query.length >= SHORTEST ? search.data?.films : undefined);
+  // What was found for the words before stays until the new answer comes, and looks old.
+  const isOld = films !== undefined && search.isPlaceholderData;
 
   return (
     <div className="grid gap-8">
@@ -78,7 +81,7 @@ export function Search() {
           onChange={(event) => setText(event.target.value)}
           className={`${field} h-16 max-w-2xl text-lg`}
         />
-        <p className="text-sm text-muted" aria-live="polite">
+        <p className={clsx('text-sm text-muted', isOld && 'opacity-50')} aria-live="polite">
           {films ? plural(locale, films.length, t.search.results) : t.search.hint}
         </p>
       </form>
@@ -93,7 +96,10 @@ export function Search() {
         <Empty title={fill(t.search.empty, { query })} text={t.search.emptyText} />
       )}
       {films && films.length > 0 && (
-        <ul className="grid gap-x-10 md:grid-cols-2">
+        <ul
+          aria-busy={isOld}
+          className={clsx('grid gap-x-10 md:grid-cols-2', isOld && 'opacity-50')}
+        >
           {films.map((film) => (
             <Result key={film.id} film={film} />
           ))}
