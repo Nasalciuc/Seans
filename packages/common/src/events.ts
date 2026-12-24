@@ -46,12 +46,12 @@ export function encodeEvent<T extends EventType>(type: T, data: EventData<T>): u
 
 function decodeEnvelope(content: Buffer): EventEnvelope {
   const raw = parseJson(content);
-  const codec = codecs[raw.type as EventType];
-  if (!codec || typeof raw.id !== 'string') throw new PermanentError('unknown_event');
+  const codec = codecs[raw?.type as EventType];
+  if (!codec || typeof raw?.id !== 'string') throw new PermanentError('unknown_event');
   return { ...raw, data: codec.fromJSON(raw.data) } as unknown as EventEnvelope;
 }
 
-function parseJson(content: Buffer): Record<string, unknown> {
+function parseJson(content: Buffer): Record<string, unknown> | null {
   try {
     return JSON.parse(content.toString('utf8'));
   } catch {
