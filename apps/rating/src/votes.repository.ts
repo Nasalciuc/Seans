@@ -19,6 +19,12 @@ const VOTES_PER_VALUE = sql.join(
   sql`, `,
 );
 
+/**
+ * When the row was really changed. `now()` is the beginning of the statement, and it may have
+ * waited since then for the vote it replaces, which would be taken back before it is added.
+ */
+const SAVED_AT = sql`clock_timestamp() AS saved_at`;
+
 export type Stats = typeof filmStats.$inferSelect;
 
 @Injectable()
@@ -41,14 +47,14 @@ export class VotesRepository {
         INSERT INTO ${votes} (account_id, film_id, value) VALUES (${accountId}, ${filmId}, ${value})
         ON CONFLICT (account_id, film_id)
           DO UPDATE SET value = excluded.value, updated_at = now()
-        RETURNING old.value AS before, new.value AS after
+        RETURNING old.value AS before, new.value AS after, ${SAVED_AT}
       ), changed AS (
         INSERT INTO ${voteDeltas} (film_id, value, delta, counts_at)
-        SELECT ${filmId}, d.value, d.delta, ${this.countsAt(accountId)}
+        SELECT ${filmId}, d.value, d.delta, greatest(saved_at, ${newUntil})
         FROM vote, LATERAL (VALUES (before, -1), (after, 1)) AS d (value, delta)
         WHERE before IS DISTINCT FROM after AND d.value IS NOT NULL
       )
-      SELECT ${newUntil} AS counts_at WHERE ${newUntil} > now()`);
+      SELECT ${newUntil} AS counts_at FROM vote WHERE ${newUntil} > saved_at`);
     return rows[0] && new Date(rows[0].counts_at);
   }
 
@@ -56,22 +62,16 @@ export class VotesRepository {
     await this.db.execute(sql`
       WITH gone AS (
         DELETE FROM ${votes} WHERE account_id = ${accountId} AND film_id = ${filmId}
-        RETURNING value
+        RETURNING value, ${SAVED_AT}
       )
       INSERT INTO ${voteDeltas} (film_id, value, delta, counts_at)
-      SELECT ${filmId}, value, -1, ${this.countsAt(accountId)} FROM gone`);
+      SELECT ${filmId}, value, -1, greatest(saved_at, ${this.newUntil(accountId)}) FROM gone`);
   }
 
   /**
-   * All changes made while the account is new become due at the same moment, in one piece. After
-   * that, each one at its own: not `now()`, the beginning of the statement, because it may have
-   * waited there for the vote it replaces, which would then be taken back before it is added.
+   * All changes made while the account is new become due at the same moment, in one piece. An
+   * account id is a UUID v7, so it carries the moment the account was created.
    */
-  private countsAt(accountId: string) {
-    return sql`greatest(clock_timestamp(), ${this.newUntil(accountId)})`;
-  }
-
-  /** An account id is a UUID v7, so it carries the moment the account was created. */
   private newUntil(accountId: string) {
     const delay = this.config.NEW_ACCOUNT_DELAY_SECONDS;
     return sql`uuid_extract_timestamp(${accountId}::uuid) + make_interval(secs => ${delay})`;
