@@ -67,7 +67,7 @@ flowchart LR
 | `users`        | Names and languages.                                                                   |
 | `catalog`      | Films, the programme, search, import from TMDB.                                        |
 | `rating`       | Votes, averages, reviews, the list of films to see.                                    |
-| `notification` | Emails, each sent once.                                                                |
+| `notification` | Emails, and which of them have already left.                                           |
 
 NestJS 12 on Fastify, Next.js 16, TypeScript 7, Postgres 18 (one database per service), Valkey,
 RabbitMQ, Protobuf, Traefik. One repository with pnpm and Turborepo.
@@ -97,13 +97,14 @@ down. The reasons for this and for five other choices are in [docs/adr](docs/adr
 
 ### If something is down
 
-| Stopped                   | What people notice                                                          |
-| ------------------------- | --------------------------------------------------------------------------- |
-| `redis-cache`             | Nothing.                                                                    |
-| `redis-state`, `rabbitmq` | Nobody can log in. Those who are already in can vote and write.             |
-| `auth`                    | The same, until their access token expires. Then votes wait in the browser. |
-| `rating`                  | Films open with the last known average. Votes wait in the browser.          |
-| `catalog`                 | Pages already made stay up. New ones say that they could not load.          |
+| Stopped       | What people notice                                                              |
+| ------------- | ------------------------------------------------------------------------------- |
+| `redis-cache` | Lists and films take up to 0.2 seconds longer. The database answers instead.    |
+| `redis-state` | Nobody can log in. Those who are already in can vote and write.                 |
+| `rabbitmq`    | The same, and the averages in lists stay as they were until it is back.         |
+| `auth`        | Nobody can log in. Once an access token has expired, votes wait in the browser. |
+| `rating`      | Films open with the last known average. Votes wait in the browser.              |
+| `catalog`     | Pages already made stay up. New ones say that they could not load.              |
 
 ## Tests
 
