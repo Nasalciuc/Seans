@@ -26,12 +26,15 @@ describe('a connection', () => {
   it('is replaced after it has gone silent', async () => {
     let connections = 0;
     let isSilent = false;
+    const heardLater: string[] = [];
     const server = createServer((socket) => {
       const isFirst = ++connections === 1;
       socket.on('error', () => {});
       socket.on('data', (data) => {
+        if (isFirst && isSilent) return;
+        if (!isFirst) heardLater.push(String(data));
         const commands = String(data).match(/^\*\d+\r$/gm) ?? [];
-        if (!(isFirst && isSilent)) socket.write('+OK\r\n'.repeat(commands.length));
+        socket.write('+OK\r\n'.repeat(commands.length));
       });
     }).listen(0);
     onTestFinished(() => void server.close());
@@ -42,9 +45,11 @@ describe('a connection', () => {
     onTestFinished(() => client.disconnect());
     expect(await client.get('key')).toBe('OK');
     isSilent = true;
-    await expect(client.get('key')).rejects.toThrow('timed out');
+    await expect(client.incr('hits')).rejects.toThrow('timed out');
     await eventually(async () => expect(await client.get('key')).toBe('OK'));
     expect(connections).toBe(2);
+    // The caller was told that it had failed, so it must not happen after all.
+    expect(heardLater.join()).not.toContain('hits');
   });
 });
 
