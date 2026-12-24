@@ -143,15 +143,18 @@ On a server: `node tools/secrets.mjs`, the address of your mail provider in `.se
 then:
 
 ```bash
-SITE_URL=https://… MAIL_FROM='Seans <…>' ADMIN_EMAILS=… \
+PORT=127.0.0.1:8080 SITE_URL=https://… MAIL_FROM='Seans <…>' ADMIN_EMAILS=… \
   docker compose -f compose.yaml up -d --build
 ```
 
-`MAIL_FROM` is an address from which your provider lets you send, or no login code will arrive. The
-site listens on port 8080 and expects something in front of it to handle HTTPS and to send the
-visitor's address in `X-Real-IP`. Write the address of that something in
-`infra/traefik/traefik.yaml`, or every visitor will seem to come from the same place and to share
-the same limits.
+`MAIL_FROM` is an address from which your provider lets you send, or no login code will arrive.
+
+The site itself speaks only HTTP. It expects a proxy in front of it, to handle HTTPS and to send the
+visitor's address in `X-Real-IP`. With this `PORT`, only a proxy on the same machine reaches it; for
+one on another machine, write an address that nobody else can reach. Without it, the port is open to
+everyone, and logins could go around HTTPS. Write the address of the proxy in
+`infra/traefik/traefik.yaml` as well, or every visitor will seem to come from the same place and to
+share the same limits.
 
 ## What is not here yet
 
