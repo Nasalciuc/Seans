@@ -63,15 +63,13 @@ export function Account() {
 }
 
 /**
- * Once a session is over: nothing of that person stays in memory, and the account page is left.
- * Unless somebody else has logged in meanwhile, in another tab. Then the page is theirs.
+ * Once a session is over, the account page is left. Unless somebody else has logged in meanwhile,
+ * in another tab. Then the page is theirs.
  */
 function useLeave() {
   const { locale } = useI18n();
   const router = useRouter();
-  const queries = useQueryClient();
-  return (account: Mark) => {
-    queries.removeQueries({ queryKey: mine(account) });
+  return () => {
     if (getAccount() === null) router.push(`/${locale}`);
   };
 }
@@ -80,7 +78,7 @@ function LogOut() {
   const { t } = useI18n();
   const account = useAccount();
   const leave = useLeave();
-  const out = useMutation({ mutationFn: logOut, onSuccess: (_, account) => leave(account) });
+  const out = useMutation({ mutationFn: logOut, onSuccess: leave });
   return (
     <>
       <button
@@ -184,7 +182,7 @@ function Devices() {
       // All of them are closed by now, this one too. Only the cookies are left.
       await logOut(account).catch(() => forgetSession(account));
     },
-    onSuccess: (_, account) => leave(account),
+    onSuccess: leave,
   });
   const isClosing = close.isPending || closeAll.isPending;
   // As tall as the list with this device alone.

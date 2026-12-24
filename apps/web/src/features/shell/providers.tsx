@@ -54,10 +54,19 @@ export function Providers({
     <I18nProvider locale={locale} t={t}>
       <QueryClientProvider client={client}>
         {children}
+        <Forget />
         <PendingVotes />
       </QueryClientProvider>
     </I18nProvider>
   );
+}
+
+/** Nothing of a person stays in memory once they have left, in whichever tab that was. */
+function Forget() {
+  const account = useAccount();
+  const queries = useQueryClient();
+  useEffect(() => () => queries.removeQueries({ queryKey: mine(account) }), [account, queries]);
+  return null;
 }
 
 /** Sends the votes that are waiting, as soon as there is someone to send them for. */
