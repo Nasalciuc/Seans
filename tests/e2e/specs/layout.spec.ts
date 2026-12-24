@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../support';
+import { expect, expectProblem, test } from '../support';
 
 // Colours are read right after the lights change, so nothing may still be on its way.
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
@@ -65,4 +65,15 @@ test('so does the page of a film in the minute it comes out', async ({ page }) =
   await page.goto('/ro/film/gradina-de-noapte');
   await expect(page.getByText('A apărut chiar acum')).toBeVisible();
   await expectNoBarriers(page);
+});
+
+test('an address that leads nowhere gets a page that everyone can use', async ({
+  page,
+  problems,
+}) => {
+  await page.goto('/ro/film/nu-exista');
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveText('Filmul ăsta nu e în program');
+  await expectNoBarriers(page);
+  await expectProblem(problems, /404/);
 });

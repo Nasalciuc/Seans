@@ -14,9 +14,18 @@ test('the programme opens with the next premiere, and the clock is running', asy
 });
 
 test('films can be found by genre, order and kind, and the address remembers', async ({ page }) => {
-  await page.goto('/ro/filme');
-  await page.getByRole('link', { name: 'Documentar', exact: true }).click();
+  // On the homepage they only lead to the catalogue: none of them is where the visitor is.
+  const genres = page.getByRole('navigation', { name: 'Genuri' });
+  const current = genres.locator('[aria-current]');
+  await page.goto('/ro');
+  await expect(genres).toBeVisible();
+  await expect(current).toHaveCount(0);
+  await genres.getByRole('link', { name: 'Toate' }).click();
+  await expect(page).toHaveURL(/\/ro\/filme$/);
+  await expect(current).toHaveText('Toate');
+  await genres.getByRole('link', { name: 'Documentar' }).click();
   await expect(page).toHaveURL(/\/ro\/filme\/documentar$/);
+  await expect(current).toHaveText('Documentar');
   await expect(page.getByRole('link', { name: 'Satul de sub lac' })).toBeVisible();
 
   await page.goto('/ro/filme');
