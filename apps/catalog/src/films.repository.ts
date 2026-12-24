@@ -73,7 +73,9 @@ const QUERY_CANCELED = '57014';
 
 const isPublished = eq(films.status, 'published');
 
-const cursorSchema = z.union([z.tuple([z.number(), z.uuid()]), z.tuple([z.null(), z.uuid()])]);
+/** The order is in it as well: a place in one list says nothing about another. */
+const cursorSchema = (sort: Sort) =>
+  z.tuple([z.literal(sort), sort === 'recent' ? z.null() : z.number(), z.uuid()]);
 
 @Injectable()
 export class FilmsRepository {
@@ -103,7 +105,7 @@ export class FilmsRepository {
         : undefined,
     ];
     if (cursor) {
-      const [value, id] = decodeCursor(cursor);
+      const [, value, id] = decodeCursor(cursor, sort);
       where.push(key ? sql`(${key}, ${films.id}) < (${value}, ${id})` : lt(films.id, id));
     }
 
@@ -116,7 +118,7 @@ export class FilmsRepository {
     const hasMore = rows.length > limit && last;
     return {
       films: page,
-      nextCursor: hasMore ? encodeCursor(sortValue(last, sort), last.id) : '',
+      nextCursor: hasMore ? encodeCursor(sort, last) : '',
     };
   }
 
@@ -331,15 +333,15 @@ const cardColumns = (locale: Locale) => ({
   openLicence: films.openLicence,
 });
 
-const sortValue = (film: FilmCard, sort: Sort): number | null =>
-  ({ rating: film.ratingWeighted, year: film.year, recent: null })[sort];
+function encodeCursor(sort: Sort, { id, ratingWeighted, year }: FilmCard): string {
+  const value = { rating: ratingWeighted, year, recent: null }[sort];
+  return Buffer.from(JSON.stringify([sort, value, id])).toString('base64url');
+}
 
-const encodeCursor = (value: number | null, id: string) =>
-  Buffer.from(JSON.stringify([value, id])).toString('base64url');
-
-function decodeCursor(cursor: string): [number | null, string] {
+function decodeCursor(cursor: string, sort: Sort) {
   try {
-    return parse(cursorSchema, JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')));
+    const text = Buffer.from(cursor, 'base64url').toString('utf8');
+    return parse(cursorSchema(sort), JSON.parse(text));
   } catch {
     throw invalid('bad_cursor');
   }
