@@ -45,23 +45,19 @@ export function Login() {
       }
       return unwrap(publicApi.POST('/api/v1/auth/otp', { body: { email: address, locale } }));
     },
+    onSuccess: ({ challengeId, resendAfterSeconds }, address) =>
+      setChallenge({
+        id: challengeId,
+        email: address,
+        resendAt: Math.floor(Date.now() / 1000) + resendAfterSeconds,
+      }),
   });
-  const askForCode = (address: string) =>
-    send.mutate(address, {
-      // Here, not above: this one is forgotten after `reset`, when another address is typed.
-      onSuccess: ({ challengeId, resendAfterSeconds }) =>
-        setChallenge({
-          id: challengeId,
-          email: address,
-          resendAt: Math.floor(Date.now() / 1000) + resendAfterSeconds,
-        }),
-    });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    askForCode(email.trim());
+    send.mutate(email.trim());
   };
-  // What was wrong with another address is not about this one, however late it turns out.
+  // What was wrong with another address is not about this one.
   const problem = send.variables === email.trim() ? send.error : null;
 
   if (challenge) {
@@ -69,7 +65,7 @@ export function Login() {
       <Code
         key={challenge.id}
         challenge={challenge}
-        onResend={() => askForCode(challenge.email)}
+        onResend={() => send.mutate(challenge.email)}
         isResending={send.isPending}
         resendError={send.error}
         onOtherEmail={() => {
@@ -96,6 +92,8 @@ export function Login() {
           // biome-ignore lint/a11y/noAutofocus: the only field on the page
           autoFocus
           value={email}
+          // While a code is on its way, this is the address it goes to.
+          readOnly={send.isPending}
           onChange={(event) => setEmail(event.target.value)}
           aria-invalid={problem !== null}
           aria-describedby="email-problema"
