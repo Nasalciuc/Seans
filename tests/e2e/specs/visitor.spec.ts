@@ -57,6 +57,28 @@ test('the list goes on when asked', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Arată mai multe' })).toHaveCount(0);
 });
 
+test('a page asks for newer data only if it was made long ago', async ({ page }) => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/')) asked.push(pathname.replace(/[\da-f-]{36}/, '{id}'));
+  });
+  // For this visitor it has just been made, even if it waited here since another test.
+  await page.clock.setFixedTime(Date.now() - HOUR_MS);
+  for (const path of ['/ro/film/sintel', '/ro/filme']) {
+    await page.goto(path, { waitUntil: 'networkidle' });
+  }
+  expect(asked).toEqual([]);
+
+  await page.clock.setFixedTime(Date.now() + HOUR_MS);
+  await page.goto('/ro/film/sintel');
+  const [film, reviews] = ['/api/v1/films/sintel', '/api/v1/films/{id}/reviews'];
+  await expect.poll(() => asked.toSorted()).toEqual([film, reviews]);
+  await page.goto('/ro/filme');
+  await expect.poll(() => asked.at(-1)).toBe('/api/v1/films');
+});
+
 test('search forgives typos and works in both languages', async ({ page }) => {
   await page.goto('/ro/cauta');
   const box = page.getByLabel('Titlu, regizor sau actor');
@@ -73,6 +95,24 @@ test('search forgives typos and works in both languages', async ({ page }) => {
   await page.getByRole('link', { name: 'Caută un film' }).click();
   await expect(box).toHaveValue('');
   await expect(page.getByRole('heading', { name: /Nu am găsit nimic/ })).toHaveCount(0);
+});
+
+test('what was found before does not pass for the answer to new words', async ({ page }) => {
+  await page.goto('/ro/cauta?q=sintel');
+  const list = page.getByRole('main').getByRole('list');
+  await expect(list).toContainText('Sintel');
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+
+  const { promise: later, resolve: letItCome } = Promise.withResolvers<void>();
+  await page.route('**/api/v1/search?*', async (route) => {
+    await later;
+    await route.continue();
+  });
+  await page.getByLabel('Titlu, regizor sau actor').fill('ceasornicarul');
+  await expect(list).toHaveAttribute('aria-busy', 'true');
+  letItCome();
+  await expect(list).toContainText('Ceasornicarul');
+  await expect(list).toHaveAttribute('aria-busy', 'false');
 });
 
 test('a search that did not work can be tried again', async ({ page, problems }) => {
