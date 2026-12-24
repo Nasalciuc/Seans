@@ -73,9 +73,10 @@ const QUERY_CANCELED = '57014';
 
 const isPublished = eq(films.status, 'published');
 
+const placeSchema = { rating: z.number(), year: z.int().min(0).max(9999), recent: z.null() };
+
 /** The order is in it as well: a place in one list says nothing about another. */
-const cursorSchema = (sort: Sort) =>
-  z.tuple([z.literal(sort), sort === 'recent' ? z.null() : z.number(), z.uuid()]);
+const cursorSchema = (sort: Sort) => z.tuple([z.literal(sort), placeSchema[sort], z.uuid()]);
 
 @Injectable()
 export class FilmsRepository {

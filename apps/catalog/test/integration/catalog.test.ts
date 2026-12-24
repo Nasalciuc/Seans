@@ -260,6 +260,12 @@ describe('catalog', () => {
     it('refuses a cursor someone made up, or one from a list in another order', async () => {
       const refused = { reason: 'bad_cursor' };
       await expect(list({ cursor: 'eyJhIjoxfQ' })).rejects.toMatchObject(refused);
+      for (const year of [2020.5, 70_000]) {
+        const cursor = Buffer.from(JSON.stringify(['year', year, crypto.randomUUID()])).toString(
+          'base64url',
+        );
+        await expect(list({ sort: FilmSort.YEAR, cursor })).rejects.toMatchObject(refused);
+      }
 
       const orders = [FilmSort.RATING, FilmSort.YEAR, FilmSort.RECENT];
       for (const sort of orders) {
