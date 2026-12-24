@@ -12,20 +12,24 @@ import { Problem } from '@/shared/ui/problem';
 import { Ticket } from '@/shared/ui/ticket';
 import { usePendingToggles, useToggleWatchlist, useWatchlist } from './use-watchlist';
 
+/** Begins again with each account: what went wrong for one person is not for the next. */
 export function Watchlist() {
+  return <List key={useAccount()} />;
+}
+
+function List() {
   const { locale, t } = useI18n();
   const account = useAccount();
   const list = useWatchlist();
   const pending = usePendingToggles();
   const { mutateAsync } = useToggleWatchlist();
   // Here and not in each ticket: a ticket goes away at once, and its problem would go with it.
-  // And not from the mutation, which only knows about the last ticket. It belongs to the person
-  // who pressed: by the time it comes, somebody else may be looking at their own list.
-  const [problem, setProblem] = useState<{ account: string; error: Error } | null>(null);
+  // And not from the mutation, which only knows about the last ticket.
+  const [problem, setProblem] = useState<Error | null>(null);
   const remove = (filmId: string) => {
     if (!account) return;
     setProblem(null);
-    mutateAsync({ account, filmId, add: false }).catch((error) => setProblem({ account, error }));
+    mutateAsync({ account, filmId, add: false }).catch(setProblem);
   };
 
   if (account === null) {
@@ -51,7 +55,7 @@ export function Watchlist() {
   const films = list.data.films.filter((film) => pending.get(film.id) !== false);
   return (
     <div className="grid gap-6">
-      <Problem error={problem?.account === account ? problem.error : null} />
+      <Problem error={problem} />
       {films.length === 0 ? (
         <Empty title={t.watchlist.empty} text={t.watchlist.emptyText}>
           <Link href={`/${locale}/filme`} className={button('primary')}>
