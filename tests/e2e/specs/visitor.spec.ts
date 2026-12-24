@@ -46,13 +46,26 @@ test('films can be found by genre, order and kind, and the address remembers', a
   await expect(page.getByLabel('Ce arăt')).toHaveValue('seriale');
   await expect(page.getByRole('link', { name: 'Linia 22' })).toBeVisible();
 
-  // Another one right after the first, before the server could say anything about the page.
+  // Another one right after the first. The page is not asked for again, or both would wait here
+  // for ever, and the list for the first alone comes too late to be shown.
   await page.goto('/ro/filme');
   await page.route('**/ro/filme?*', () => {});
+  const { promise: later, resolve: letItCome } = Promise.withResolvers<void>();
+  const byYear = '**/api/v1/films?locale=ro&sort=year&upcoming=false&cursor=';
+  await page.route(byYear, async (route) => {
+    await later;
+    await route.continue();
+  });
   await page.getByLabel('Ordinea').selectOption('După an');
   await page.getByLabel('Ce arăt').selectOption('Doar seriale');
   await expect(page).toHaveURL(/\?ordine=an&tip=seriale$/);
   await expect(page.getByLabel('Ordinea')).toHaveValue('an');
+  const tickets = page.getByRole('main').locator('a[href^="/ro/film/"]');
+  await expect(tickets).toHaveCount(1);
+  const late = page.waitForResponse(byYear);
+  letItCome();
+  await (await late).finished();
+  await expect(tickets).toHaveCount(1);
 
   // A choice shows at once, and does not jump back until the address has changed.
   const premieres = page.getByLabel('Doar premierele care urmează');
