@@ -140,10 +140,18 @@ Real films, in the demo that `pnpm start` runs: put a free token from
 `docker compose restart catalog && docker compose run --rm tmdb 500`.
 
 On a server: `node tools/secrets.mjs`, the address of your mail provider in `.secrets/smtp_url`,
-then `SITE_URL=https://… ADMIN_EMAILS=… docker compose -f compose.yaml up -d --build`. It listens
-on port 8080 and expects something in front of it to handle HTTPS and to send the visitor's address
-in `X-Real-IP`. Write the address of that something in `infra/traefik/traefik.yaml`, or every
-visitor will seem to come from the same place and to share the same limits.
+then:
+
+```bash
+SITE_URL=https://… MAIL_FROM='Seans <…>' ADMIN_EMAILS=… \
+  docker compose -f compose.yaml up -d --build
+```
+
+`MAIL_FROM` is an address from which your provider lets you send, or no login code will arrive. The
+site listens on port 8080 and expects something in front of it to handle HTTPS and to send the
+visitor's address in `X-Real-IP`. Write the address of that something in
+`infra/traefik/traefik.yaml`, or every visitor will seem to come from the same place and to share
+the same limits.
 
 ## What is not here yet
 
