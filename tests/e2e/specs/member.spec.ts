@@ -193,10 +193,37 @@ test('the list of films to see', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Trei ierni' })).toBeVisible();
   const removed = taken(page, 'DELETE', /\/me\/watchlist\//);
   await page.getByRole('button', { name: 'Scoate din listă: Trei ierni' }).click();
-  await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
+  await expect(page.getByRole('status').getByText('Lista e goală')).toBeVisible();
   await removed;
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
+});
+
+test('a list that cannot be read again does not pass for the latest one', async ({
+  page,
+  problems,
+}) => {
+  await page.goto('/ro/intra?dupa=/ro/lista');
+  await login(page);
+  await expect(page.getByRole('heading', { name: 'Lista e goală' })).toBeVisible();
+
+  // Without a reload in between, so that the empty list is still in memory.
+  await page.getByRole('navigation').getByRole('link', { name: 'Top' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Primăvara' }).click();
+  const added = taken(page, 'PUT', /\/me\/watchlist\//);
+  await page.getByRole('button', { name: 'Vreau să văd' }).click();
+  await added;
+  await refuse(page, 'GET', '**/api/v1/me/watchlist?*');
+  await page.getByRole('link', { name: 'Contul tău' }).click();
+  await page.getByRole('link', { name: 'Vreau să văd' }).click();
+  await expect(page.getByRole('alert').getByText('Nu a mers.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lista e goală' })).toHaveCount(0);
+
+  await page.unroute('**/api/v1/me/watchlist?*');
+  await page.getByRole('button', { name: 'Încearcă din nou' }).click();
+  await expect(page.getByRole('link', { name: 'Primăvara' })).toBeVisible();
+  await expect(page.getByText('Nu a mers.')).toHaveCount(0);
+  await expectProblem(problems, /status of 503 .*\/me\/watchlist\?locale=ro$/);
 });
 
 test('in two tabs, the last press about the list is the one that counts', async ({
@@ -335,6 +362,28 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
   await expect(other.getByText('Ți-am trimis deja un cod.')).toBeVisible();
   await expectProblem(problems, /status of 429 .*\/auth\/otp$/);
   await second.close();
+
+  // So the second one in the list is only a story. Once it is closed, it is gone, whether the
+  // list can be read again or not.
+  const sessions = '**/api/v1/me/sessions';
+  const now = new Date().toISOString();
+  const device = (isCurrent: boolean) => ({
+    id: crypto.randomUUID(),
+    createdAt: now,
+    lastSeenAt: now,
+    userAgent: '',
+    isCurrent,
+  });
+  const both = { sessions: [device(true), device(false)] };
+  await page.route(sessions, (route) => route.fulfill({ json: both }));
+  await page.route(`${sessions}/*`, (route) => route.fulfill({ status: 204 }));
+  await page.reload();
+  const disconnect = page.getByRole('button', { name: 'Deconectează', exact: true });
+  await expect(disconnect).toBeVisible();
+  await refuse(page, 'GET', sessions);
+  await disconnect.click();
+  await expect(disconnect).toHaveCount(0);
+  await expect(page.getByText('(acesta)')).toBeVisible();
 
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
   await expect(page).toHaveURL(/\/ro$/);
