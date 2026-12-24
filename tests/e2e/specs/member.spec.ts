@@ -216,13 +216,13 @@ test('a list that cannot be read again does not pass for the latest one', async 
   await refuse(page, 'GET', '**/api/v1/me/watchlist?*');
   await page.getByRole('link', { name: 'Contul tău' }).click();
   await page.getByRole('link', { name: 'Vreau să văd' }).click();
-  await expect(page.getByRole('alert').getByText('Nu a mers.')).toBeVisible();
+  await expect(page.getByText('Lista poate să nu fie la zi')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Lista e goală' })).toHaveCount(0);
 
   await page.unroute('**/api/v1/me/watchlist?*');
   await page.getByRole('button', { name: 'Încearcă din nou' }).click();
   await expect(page.getByRole('link', { name: 'Primăvara' })).toBeVisible();
-  await expect(page.getByText('Nu a mers.')).toHaveCount(0);
+  await expect(page.getByText('Lista poate să nu fie la zi')).toHaveCount(0);
   await expectProblem(problems, /status of 503 .*\/me\/watchlist\?locale=ro$/);
 });
 
@@ -363,8 +363,8 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
   await expectProblem(problems, /status of 429 .*\/auth\/otp$/);
   await second.close();
 
-  // So the second one in the list is only a story. Once it is closed, it is gone, whether the
-  // list can be read again or not.
+  // So the second one in the list is only a story. Once it is closed, it is gone, also when the
+  // list cannot be read again. Then the page says that it is an older one.
   const sessions = '**/api/v1/me/sessions';
   const now = new Date().toISOString();
   const device = (isCurrent: boolean) => ({
@@ -384,6 +384,8 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
   await disconnect.click();
   await expect(disconnect).toHaveCount(0);
   await expect(page.getByText('(acesta)')).toBeVisible();
+  await expect(page.getByText('Lista poate să nu fie la zi')).toBeVisible();
+  await expectProblem(problems, /status of 503 .*\/me\/sessions$/);
 
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
   await expect(page).toHaveURL(/\/ro$/);
