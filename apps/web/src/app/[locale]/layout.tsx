@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Footer } from '@/features/shell/footer';
 import { Header } from '@/features/shell/header';
 import { Providers } from '@/features/shell/providers';
 import { TabBar } from '@/features/shell/tab-bar';
-import { isLocale, messagesFor } from '@/i18n';
+import { isLocale, type Locale, messagesFor } from '@/i18n';
 import { fontVariables } from '../fonts';
 import '../globals.css';
 
@@ -14,9 +13,14 @@ type Props = { children: ReactNode; params: Promise<{ locale: string }> };
 /** Nothing is built ahead: pages are made at the first visit, when the services are there. */
 export const generateStaticParams = () => [];
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+/** In any other language there is only the "not found" page, and it has to speak one of ours. */
+async function languageOf(params: Props['params']): Promise<Locale> {
   const { locale } = await params;
-  if (!isLocale(locale)) return {};
+  return isLocale(locale) ? locale : 'ro';
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const locale = await languageOf(params);
   return {
     metadataBase: new URL(process.env.SITE_URL ?? 'http://localhost:3000'),
     title: { default: 'Seans', template: '%s | Seans' },
@@ -30,8 +34,7 @@ export const viewport: Viewport = {
 };
 
 export default async function Layout({ children, params }: Props) {
-  const { locale } = await params;
-  if (!isLocale(locale)) notFound();
+  const locale = await languageOf(params);
   const t = messagesFor(locale);
   return (
     // The theme script changes this element before React sees it.
