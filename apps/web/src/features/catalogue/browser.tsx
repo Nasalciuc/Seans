@@ -72,7 +72,9 @@ export function Browser({
     router.replace(next.size > 0 ? `${path}?${next}` : path, { scroll: false });
   };
 
-  const list = films.data?.pages.flatMap((page) => page.films) ?? [];
+  const loaded = films.data?.pages.flatMap((page) => page.films);
+  // A film whose rating has fallen since the first page comes again with the next one.
+  const list = [...new Map(loaded?.map((film) => [film.id, film])).values()];
   const select =
     'h-12 rounded-full border-[1.5px] border-line bg-surface pr-3 pl-4 hover:border-muted';
 
