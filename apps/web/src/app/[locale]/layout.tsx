@@ -49,7 +49,8 @@ export default async function Layout({ children, params }: Props) {
         <Providers locale={locale} t={t.client}>
           <div className="mx-auto max-w-[82rem] px-5 md:px-10">
             <Header locale={locale} t={t} />
-            <main id="continut" tabIndex={-1} className="outline-none">
+            {/* Tall enough for what comes later not to push the footer around on the screen. */}
+            <main id="continut" tabIndex={-1} className="min-h-[80dvh] outline-none">
               {children}
             </main>
             <Footer t={t} />
