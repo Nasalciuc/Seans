@@ -72,6 +72,11 @@ export function createFastifyAdapter(trustedProxies: string[]): FastifyAdapter {
     trustProxy: trustedProxies.length > 0 ? trustedProxies : false,
     bodyLimit: 64 * 1024,
     requestTimeout: 20_000,
+    // An address that cannot be read, or with a part of over 100 letters, is refused before there
+    // is a route, and the filter above never hears of it.
+    frameworkErrors: (_error: unknown, _request: unknown, reply: FastifyReply) => {
+      reply.status(400).send({ error: { code: 'invalid_request' } } satisfies ErrorBody);
+    },
   });
 }
 
