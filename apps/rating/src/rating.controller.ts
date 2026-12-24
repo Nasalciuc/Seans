@@ -1,5 +1,12 @@
 import { DomainError } from '@seans/common/errors';
-import { type GrpcHandlers, type Metadata, parse, requireIdentity } from '@seans/common/grpc';
+import {
+  type GrpcHandlers,
+  type Metadata,
+  parse,
+  requireCaller,
+  requireIdentity,
+  type ServerCall,
+} from '@seans/common/grpc';
 import { GrpcController } from '@seans/common/grpc-server';
 import {
   type AddToWatchlistRequest,
@@ -41,10 +48,11 @@ export class RatingController implements GrpcHandlers<typeof RatingServiceServic
     private readonly films: FilmsService,
   ) {}
 
-  async putVote(request: PutVoteRequest, metadata: Metadata) {
+  async putVote(request: PutVoteRequest, metadata: Metadata, call: ServerCall) {
     const { accountId } = requireIdentity(metadata);
     const { filmId, value } = parse(voteSchema, request);
     await this.films.mustBeOut(filmId);
+    requireCaller(call);
     return { countsAt: await this.votes.put(accountId, filmId, value) };
   }
 
@@ -83,10 +91,11 @@ export class RatingController implements GrpcHandlers<typeof RatingServiceServic
     };
   }
 
-  async putReview(request: PutReviewRequest, metadata: Metadata) {
+  async putReview(request: PutReviewRequest, metadata: Metadata, call: ServerCall) {
     const { accountId } = requireIdentity(metadata);
     const { filmId, body } = parse(reviewSchema, request);
     await this.films.mustBeOut(filmId);
+    requireCaller(call);
     await this.reviews.put(accountId, filmId, body);
     const review = await this.reviews.one(accountId, filmId);
     return { review: review && toReview(review) };
@@ -98,10 +107,11 @@ export class RatingController implements GrpcHandlers<typeof RatingServiceServic
     return {};
   }
 
-  async addToWatchlist(request: AddToWatchlistRequest, metadata: Metadata) {
+  async addToWatchlist(request: AddToWatchlistRequest, metadata: Metadata, call: ServerCall) {
     const { accountId } = requireIdentity(metadata);
     const id = parse(filmId, request).filmId;
     await this.films.mustExist(id);
+    requireCaller(call);
     if (!(await this.reviews.addToWatchlist(accountId, id))) {
       throw new DomainError('FAILED_PRECONDITION', 'watchlist_full');
     }
