@@ -117,6 +117,8 @@ pnpm --filter @seans/e2e exec playwright install chromium    # once
 pnpm start && pnpm e2e    # in that browser, against the whole system
 ```
 
+Wait ten minutes before you run the last line again: one address gets only so many login codes.
+
 Some of the questions they answer:
 
 - 10,000 votes, a hundred at a time, with double clicks and changed minds: is the histogram exact?
