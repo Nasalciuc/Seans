@@ -125,7 +125,7 @@ html[data-dimming] * {
     background: var(--bg);
     color: var(--ink);
     font-family: var(--font-sans);
-    font-size: 16px;
+    font-size: 100%;
     text-size-adjust: 100%;
     scroll-padding-top: 1.5rem;
   }

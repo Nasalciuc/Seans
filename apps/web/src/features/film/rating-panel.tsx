@@ -73,7 +73,8 @@ function Scale({ vote, onVote }: { vote: Vote; onVote: (vote: Vote) => void }) {
             className={clsx(
               'relative grid h-13 cursor-pointer place-items-center rounded-t-xl rounded-b-field font-display font-semibold tabular-nums',
               'transition-colors duration-100 has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-accent',
-              value === vote && 'bg-accent text-on-accent',
+              // Only its colour says which one is chosen, so it keeps it with high contrast too.
+              value === vote && 'bg-accent text-on-accent forced-color-adjust-none',
               value !== vote && value <= (hovered ?? 0) && 'bg-ink text-bg',
               value !== vote && value > (hovered ?? 0) && 'bg-surface',
             )}
@@ -122,7 +123,7 @@ function Histogram({ counts, mine }: { counts: number[]; mine: Vote }) {
             <span
               style={{ height: `${(count / highest) * 72 + 2}px` }}
               className={clsx(
-                'w-full rounded-t-sm transition-[height] duration-500',
+                'w-full rounded-t-sm transition-[height] duration-500 forced-color-adjust-none',
                 value === mine ? 'bg-accent' : 'bg-ink/80',
               )}
             />

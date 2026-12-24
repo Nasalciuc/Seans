@@ -59,7 +59,8 @@ export function Poster({ title, slug, posterUrl, art, children, eager = false, c
       style={colours}
       className={clsx(
         '@container relative isolate flex aspect-2/3 w-full flex-col justify-end overflow-hidden',
-        'bg-(--art-paper) text-(--art-ink)',
+        // A picture, so high contrast does not take its colours away.
+        'bg-(--art-paper) text-(--art-ink) forced-color-adjust-none',
         className,
       )}
     >
