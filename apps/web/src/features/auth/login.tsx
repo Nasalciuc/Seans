@@ -48,7 +48,7 @@ export function Login() {
   });
   const askForCode = (address: string) =>
     send.mutate(address, {
-      // Here, not above: this one is forgotten after `reset`, when another address was chosen.
+      // Here, not above: this one is forgotten after `reset`, when another address is typed.
       onSuccess: ({ challengeId, resendAfterSeconds }) =>
         setChallenge({
           id: challengeId,
@@ -139,7 +139,8 @@ function Code({
     },
     onError: () => setCode(''),
   });
-  // One thing at a time: another code makes this one worthless, and a right one leads away.
+  // One thing at a time: another code or address makes this one worthless, and a right one leads
+  // away.
   const isBusy = verify.isPending || isResending;
   useEffect(() => {
     if (!isBusy) input.current?.focus();
@@ -150,7 +151,7 @@ function Code({
     setCode(digits);
     // The last digit is the button.
     if (digits.length !== CODE_LENGTH || isBusy) return;
-    // Here, not above: whoever has gone back to the address in the meantime is not moved.
+    // Here, not above: whoever has left the page in the meantime is not moved.
     verify.mutate(digits, { onSuccess: () => router.replace(goTo) });
   };
 
@@ -207,7 +208,7 @@ function Code({
         >
           {wait > 0 ? plural(locale, wait, t.login.resendIn) : t.login.resend}
         </button>
-        <button type="button" onClick={onOtherEmail} className={button('quiet')}>
+        <button type="button" onClick={onOtherEmail} disabled={isBusy} className={button('quiet')}>
           {t.login.otherEmail}
         </button>
       </div>

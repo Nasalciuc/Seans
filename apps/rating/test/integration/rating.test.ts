@@ -203,6 +203,22 @@ describe('rating', () => {
       expect(countsAt?.getTime()).toBe(born + HOUR_MS);
     });
 
+    it('promises no moment that has passed while the vote was waiting', async () => {
+      const [filmId, accountId] = [crypto.randomUUID(), bornAt(Date.now() - HOUR_MS + 1000)];
+      // Another vote of the same person is being saved. This one has to wait for it, and the
+      // account comes of age in the meantime.
+      await sql.query('BEGIN');
+      onTestFinished(async () => void (await sql.query('ROLLBACK')));
+      await sql.query('INSERT INTO votes (account_id, film_id, value) VALUES ($1, $2, 4)', [
+        accountId,
+        filmId,
+      ]);
+      const answer = rating.putVote({ filmId, value: 8 }, person(accountId));
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await sql.query('COMMIT');
+      expect((await answer).countsAt).toBeUndefined();
+    });
+
     it('saves the vote of a new account and counts it when the account is an hour old', async () => {
       const filmId = crypto.randomUUID();
       const born = Date.now() - HOUR_MS + 3000;

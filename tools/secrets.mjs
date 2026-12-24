@@ -32,8 +32,8 @@ function pair([first, make], [second, derive]) {
   if (!existsSync(pathOf(first)) && existsSync(pathOf(second))) {
     console.error(
       `${second} is here, but ${first} is not. They hold the same secret, and a new ${first} ` +
-        `would not fit. Put the old one back, or delete ${second} as well and start with empty ` +
-        'data: docker compose down -v.',
+        `would not fit. Put the old one back. Or delete ${second} as well, together with the ` +
+        'data: the volumes of the databases know only the old secret.',
     );
     process.exit(1);
   }
