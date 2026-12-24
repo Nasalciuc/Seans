@@ -3,6 +3,7 @@ import { createGrpcClient, type GrpcClient, type Identity } from '@seans/common/
 import { createService } from '@seans/common/service';
 import { createTestDatabase, freePort, testLogger } from '@seans/common/testing';
 import { UsersServiceService } from '@seans/contracts/users';
+import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readConfig } from '../../src/config.js';
 import { serviceOptions } from '../../src/users.module.js';
@@ -18,11 +19,15 @@ describe('users', () => {
   const opened = new AsyncDisposableStack();
   afterAll(() => opened.disposeAsync());
   let users: GrpcClient<typeof UsersServiceService>;
+  let db: Client;
 
   beforeAll(async () => {
     const migrations = fileURLToPath(new URL('../../drizzle', import.meta.url));
     const database = await createTestDatabase(migrations);
     opened.defer(database.drop);
+    db = new Client({ connectionString: database.url });
+    opened.defer(() => db.end());
+    await db.connect();
     const port = await freePort();
     const config = readConfig({ GRPC_PORT: String(port), DATABASE_URL: database.url });
     const app = await createService(serviceOptions(config, testLogger));
@@ -39,6 +44,18 @@ describe('users', () => {
     const names = new Set(answers.map((a) => a.profile?.displayName));
     expect(names.size).toBe(1);
     expect([...names][0]).toMatch(/^Spectator \d{4}$/);
+  });
+
+  it('only reads a profile that is already there', async () => {
+    const identity = person();
+    const rowVersion = async () => {
+      const { profile } = await users.getMe({}, { identity });
+      const query = 'SELECT xmin FROM profiles WHERE account_id = $1';
+      return { profile, xmin: (await db.query(query, [identity.accountId])).rows[0]?.xmin };
+    };
+    const created = await rowVersion();
+    expect(created.xmin).toBeDefined();
+    expect(await rowVersion()).toEqual(created);
   });
 
   it('changes only what was sent', async () => {
