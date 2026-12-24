@@ -6,8 +6,8 @@ import { loginLink } from '@/shared/lib/login-link';
 import { useAccount } from '@/shared/lib/use-session';
 import { button } from '@/shared/ui/button';
 import { Empty } from '@/shared/ui/empty';
-import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
+import { NoAnswer } from '@/shared/ui/no-answer';
 import { Problem } from '@/shared/ui/problem';
 import { Ticket } from '@/shared/ui/ticket';
 import { usePendingToggles, useToggleWatchlist, useWatchlist } from './use-watchlist';
@@ -46,14 +46,7 @@ function List() {
   const films = list.data?.films.filter((film) => pending.get(film.id) !== false);
   return (
     <div className="grid gap-6">
-      {/* Also when there is an older list: what was added in the meantime is missing from it. */}
-      {list.isError && (
-        <Empty alert title={errorText(list.error, t, locale)}>
-          <button type="button" onClick={() => list.refetch()} className={button('plain')}>
-            {t.errors.retry}
-          </button>
-        </Empty>
-      )}
+      <NoAnswer to={list} />
       <Problem error={problem} />
       <div>
         {/* Always here, so that what appears in it is read aloud. */}

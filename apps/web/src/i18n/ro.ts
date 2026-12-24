@@ -257,6 +257,7 @@ export const ro = {
       film_not_released: 'Filmul nu a apărut încă. Notele se deschid după premieră.',
       displayName:
         'Numele are între 2 și 40 de caractere: litere, cifre, spații, punct sau cratimă.',
+      olderList: 'Lista poate să nu fie la zi: nu am putut s-o citim din nou.',
       pageTitle: 'Pagina nu s-a încărcat',
       pageText: 'Serverul nu a răspuns. De obicei își revine în câteva secunde.',
     },
