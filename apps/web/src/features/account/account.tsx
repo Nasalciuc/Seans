@@ -46,7 +46,7 @@ export function Account() {
   return (
     <div className="grid max-w-2xl gap-12">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <p className="min-h-lh basis-full">
+        <p className="min-h-lh basis-full wrap-anywhere">
           {me.data && fill(t.account.signedInAs, { email: me.data.email })}
         </p>
         <Link href={`/${locale}/lista`} className={button('quiet')}>
