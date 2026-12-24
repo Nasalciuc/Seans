@@ -142,7 +142,7 @@ Real films, in the demo that `pnpm start` runs: put a free token from
 `docker compose restart catalog && docker compose run --rm tmdb 500`.
 
 On a server: `node tools/secrets.mjs`, the address of your mail provider in `.secrets/smtp_url`,
-then:
+that of the proxy in front of the site in `infra/traefik/traefik.yaml`, then:
 
 ```bash
 PORT=127.0.0.1:8080 SITE_URL=https://… MAIL_FROM='Seans <…>' ADMIN_EMAILS=… \
@@ -154,9 +154,8 @@ PORT=127.0.0.1:8080 SITE_URL=https://… MAIL_FROM='Seans <…>' ADMIN_EMAILS=�
 The site itself speaks only HTTP. It expects a proxy in front of it, to handle HTTPS and to send the
 visitor's address in `X-Real-IP`. With this `PORT`, only a proxy on the same machine reaches it; for
 one on another machine, write an address that nobody else can reach. Without it, the port is open to
-everyone, and logins could go around HTTPS. Write the address of the proxy in
-`infra/traefik/traefik.yaml` as well, or every visitor will seem to come from the same place and to
-share the same limits.
+everyone, and logins could go around HTTPS. And if Traefik does not know the proxy when it starts,
+every visitor seems to come from the same place and shares the same limits.
 
 ## What is not here yet
 

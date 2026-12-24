@@ -19,7 +19,8 @@ data.
 **What else came for free.** A change has a due time. Votes of accounts younger than an hour are
 saved, but count when the account is an hour old, so accounts made in the minute of a premiere
 change nothing in it. A script that waits gets through: this slows it down and no more. The hour is
-the default of `NEW_ACCOUNT_DELAY_SECONDS`, and the demo has none.
+the default of `NEW_ACCOUNT_DELAY_SECONDS`, and the demo has none. Made shorter, it changes nothing
+for the votes that are already waiting: each remembers when it counts, and so does what replaces it.
 
 **How we know.** `apps/rating/test/integration`: 10,000 votes, a hundred at a time, with double
 clicks and changed minds, while three loops add up side by side, as three instances would. The
