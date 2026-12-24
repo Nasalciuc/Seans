@@ -8,7 +8,7 @@ import {
   type UpdateMeRequest,
   UsersServiceService,
 } from '@seans/contracts/users';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { profiles } from './schema.js';
 
@@ -35,7 +35,9 @@ export class UsersController implements GrpcHandlers<typeof UsersServiceService>
   constructor(@InjectDb() private readonly db: Database) {}
 
   async getMe(_request: GetMeRequest, metadata: Metadata) {
-    return { profile: await this.save(requireIdentity(metadata).accountId, {}) };
+    const { accountId } = requireIdentity(metadata);
+    const [known] = await this.db.select().from(profiles).where(eq(profiles.accountId, accountId));
+    return { profile: known ?? (await this.save(accountId, {})) };
   }
 
   async updateMe(request: UpdateMeRequest, metadata: Metadata) {
