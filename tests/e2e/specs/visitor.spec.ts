@@ -1,4 +1,3 @@
-import type { Request } from '@playwright/test';
 import { expect, expectProblem, test } from '../support';
 
 test('the programme opens with the next premiere, and the clock is running', async ({ page }) => {
@@ -220,10 +219,14 @@ test('a film still to come cannot be rated yet', async ({ page }) => {
 
 test('whoever finds a page from before the premiere gets the new one at once', async ({ page }) => {
   await page.clock.install({ time: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  const again = page.waitForRequest(
+    (request) => request.url().includes('/gradina-de-noapte') && request.headers().rsc === '1',
+    { timeout: 10_000 },
+  );
   await page.goto('/ro/film/gradina-de-noapte');
-  const again = (request: Request) =>
-    request.url().includes('/ro/film/gradina-de-noapte') && request.headers().rsc === '1';
-  await page.waitForRequest(again, { timeout: 5000 });
+  const opened = Date.now();
+  await again;
+  expect(Date.now() - opened).toBeLessThan(3000);
 });
 
 test('the lights go down for every text at once', async ({ page }) => {
