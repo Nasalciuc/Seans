@@ -110,6 +110,20 @@ describe('EventBus', () => {
     expect(attempts).toBe(1);
   });
 
+  it('tries again with an event that only the next version of the service may know', async () => {
+    const service = 'older';
+    await bus(service).subscribe({ 'rating.film.updated': async () => {} });
+    for (const type of ['catalog.film.published', 'catalog.film.renamed']) {
+      const event = Buffer.from(JSON.stringify({ id: 'evt-5', type, data: {} }));
+      await withBroker(broker.url, async (channel) => {
+        channel.sendToQueue(service, event);
+        await channel.close();
+      });
+      const { properties } = await take(`${service}.dlq`);
+      expect(properties).toMatchObject({ headers: { 'x-attempt': 3 } });
+    }
+  });
+
   it('does not lose an event when the queue it should wait in is gone', async () => {
     const service = 'robbed';
     let attempts = 0;
