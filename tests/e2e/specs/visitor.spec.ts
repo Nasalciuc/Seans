@@ -224,6 +224,29 @@ test('the other language is one press away, on the same page', async ({ page }) 
   }
 });
 
+test('with the keyboard, the arrows only look at the seats and the space bar takes one', async ({
+  page,
+}) => {
+  // Before the scripts have run, the keys do what the browser wants.
+  await page.goto('/ro/film/sintel', { waitUntil: 'networkidle' });
+  const seat = (value: number) => page.getByRole('radio', { name: new RegExp(`^${value},`) });
+  await seat(1).focus();
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+    await page.keyboard.press(key);
+  }
+  await expect(seat(3)).toBeFocused();
+  await expect(seat(3)).not.toBeChecked();
+  await page.keyboard.press('Space');
+  // It waits here for the login, and it is the only one.
+  await expect(page).toHaveURL(/\/ro\/intra\?dupa=/);
+  const votes = await page.evaluate(() =>
+    Object.entries(localStorage).flatMap(([key, vote]) =>
+      key.startsWith('seans.vote') ? vote : [],
+    ),
+  );
+  expect(votes).toEqual(['3']);
+});
+
 test('a film still to come cannot be rated yet', async ({ page }) => {
   await page.goto('/ro/film/gradina-de-noapte');
   await expect(page.getByText('Notele și recenziile se deschid după premieră.')).toBeVisible();
