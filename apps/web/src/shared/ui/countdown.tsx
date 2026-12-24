@@ -20,16 +20,18 @@ export function Countdown({ to }: { to: string }) {
   const over = left !== null && left <= 0;
 
   // The page has something new to show now. Not everyone asks for it in the same second, and
-  // whoever gets a copy from before the release asks again: the new page has no countdown.
+  // whoever gets a copy from before the release asks again: the new page has no countdown. Whoever
+  // came later has only found an old page, and does not wait.
   useEffect(() => {
     if (!over) return;
-    let timer = setTimeout(ask, 2000 + Math.random() * 30_000);
+    const isLate = Date.now() - Date.parse(to) > 60_000;
+    let timer = setTimeout(ask, isLate ? 1000 : 2000 + Math.random() * 30_000);
     function ask() {
       router.refresh();
       timer = setTimeout(ask, 20_000 + Math.random() * 20_000);
     }
     return () => clearTimeout(timer);
-  }, [over, router]);
+  }, [over, to, router]);
 
   if (left !== null && left >= 2 * DAY) {
     return (

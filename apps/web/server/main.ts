@@ -25,8 +25,16 @@ const server = createServer((request, response) => {
 });
 
 /**
+ * Next lets whoever has a copy of a page show it for a year, while it asks for a new one. Browsers
+ * do so for what is behind a link: whoever came back today would find yesterday's programme. So a
+ * CDN keeps a page for half a minute, and a browser asks every time.
+ */
+const COPIES = 'public, max-age=0, s-maxage=30, stale-if-error=86400';
+
+/**
  * Holds an HTML page back until it is whole, then sends it with the policy made for it. What
- * the answer is, and not what was asked for, decides. Anything else goes through untouched.
+ * the answer is, and not what was asked for, decides. Of anything else, only the rule about
+ * copies is changed.
  */
 function addPolicy(response: ServerResponse): void {
   const chunks: Buffer[] = [];
@@ -36,6 +44,9 @@ function addPolicy(response: ServerResponse): void {
   // Node itself calls writeHead with the first byte, so the real one must be back by then.
   const send = <T>(method: (...args: never[]) => T, args: unknown[]): T => {
     Object.assign(response, { writeHead, flushHeaders, write, end });
+    if (String(response.getHeader('cache-control')).includes('s-maxage')) {
+      response.setHeader('cache-control', COPIES);
+    }
     return Reflect.apply(method, response, args);
   };
 
@@ -76,6 +87,16 @@ const ops = createServer((request, response) => {
 }).listen(opsPort);
 
 server.listen(port, () => log('info', 'web started', { port }));
+
+/**
+ * The first visitor after a quiet night gets a page as it was, while Next makes another. That will
+ * do for a film, but the programme is about today. So this server opens it every minute itself.
+ */
+const PROGRAMMES = ['/ro', '/ru'].map((path) => `http://127.0.0.1:${port}${path}`);
+setInterval(
+  () => Promise.allSettled(PROGRAMMES.map(async (url) => (await fetch(url)).text())),
+  60_000,
+);
 
 process.once('SIGTERM', () => {
   stopping = true;
