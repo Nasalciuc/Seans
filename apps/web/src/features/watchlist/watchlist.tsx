@@ -41,30 +41,33 @@ function List() {
       </Empty>
     );
   }
-  if (list.isError && !list.data) {
-    return (
-      <Empty alert title={errorText(list.error, t, locale)}>
-        <button type="button" onClick={() => list.refetch()} className={button('plain')}>
-          {t.errors.retry}
-        </button>
-      </Empty>
-    );
-  }
-  if (!account || !list.data) return <div className="min-h-96" aria-busy="true" />;
+  if (list.isPending) return <div className="min-h-96" aria-busy="true" />;
 
-  const films = list.data.films.filter((film) => pending.get(film.id) !== false);
+  const films = list.data?.films.filter((film) => pending.get(film.id) !== false);
   return (
     <div className="grid gap-6">
-      <Problem error={problem} />
-      {films.length === 0 ? (
-        <Empty title={t.watchlist.empty} text={t.watchlist.emptyText}>
-          <Link href={`/${locale}/filme`} className={button('primary')}>
-            {t.watchlist.browse}
-          </Link>
+      {/* Also when there is an older list: what was added in the meantime is missing from it. */}
+      {list.isError && (
+        <Empty alert title={errorText(list.error, t, locale)}>
+          <button type="button" onClick={() => list.refetch()} className={button('plain')}>
+            {t.errors.retry}
+          </button>
         </Empty>
-      ) : (
+      )}
+      <Problem error={problem} />
+      <div>
+        {/* Always here, so that what appears in it is read aloud. */}
+        <div role="status">
+          {list.isSuccess && films?.length === 0 && (
+            <Empty title={t.watchlist.empty} text={t.watchlist.emptyText}>
+              <Link href={`/${locale}/filme`} className={button('primary')}>
+                {t.watchlist.browse}
+              </Link>
+            </Empty>
+          )}
+        </div>
         <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4 xl:grid-cols-5">
-          {films.map((film) => (
+          {films?.map((film) => (
             <li key={film.id}>
               <Ticket film={film} locale={locale} />
               <button
@@ -78,7 +81,7 @@ function List() {
             </li>
           ))}
         </ul>
-      )}
+      </div>
     </div>
   );
 }
