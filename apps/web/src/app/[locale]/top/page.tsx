@@ -28,7 +28,7 @@ export default async function TopPage(props: PageParams) {
             <Link
               href={`/${locale}/film/${film.slug}`}
               prefetch={false}
-              className="grid grid-cols-[2.25rem_3rem_1fr_auto] items-center gap-x-4 py-3.5 hover:bg-surface sm:grid-cols-[5rem_3.5rem_1fr_auto] sm:gap-x-6 sm:pr-4"
+              className="grid grid-cols-[2rem_3rem_1fr_auto] items-center gap-x-3 py-3.5 hover:bg-surface sm:grid-cols-[5rem_3.5rem_1fr_auto] sm:gap-x-6 sm:pr-4"
             >
               <span className="text-right font-display text-lg font-extrabold tracking-[-0.04em] tabular-nums sm:text-2xl">
                 {index + 1}
