@@ -98,7 +98,8 @@ describe('EventBus', () => {
     expect((await take(`${service}.dlq`)).properties).toMatchObject(firstAttempt);
     expect(attempts).toBe(1);
 
-    for (const nonsense of ['not an event', 'null', '{}']) {
+    const empty = JSON.stringify({ id: 'evt-6', type: 'rating.film.updated', data: null });
+    for (const nonsense of ['not an event', 'null', '{}', empty]) {
       await withBroker(broker.url, async (channel) => {
         channel.sendToQueue(service, Buffer.from(nonsense));
         await channel.close();

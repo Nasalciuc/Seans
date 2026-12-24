@@ -37,8 +37,9 @@ probably right.
 
 - `packages/common`: what every service does the same way (configuration, logs, metrics, gRPC,
   events, cache, limits, shutdown). Look here before writing a helper.
-- `apps/<service>/src`: `config.ts`, `schema.ts` and `*.repository.ts` (SQL), `*.service.ts`
-  (decisions), `*.controller.ts` (the door, thin).
+- `apps/<service>/src`: `config.ts`, `schema.ts`, `*.repository.ts` (SQL), `*.service.ts`
+  (decisions) and `*.controller.ts` (the door, thin). A service has only those it needs: `users`
+  is a door with three queries behind it.
 
 ## Style
 

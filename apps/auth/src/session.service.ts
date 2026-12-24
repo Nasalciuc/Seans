@@ -11,7 +11,7 @@ import {
   RefreshTokens,
 } from '@seans/common/tokens';
 import { and, desc, eq, gt, inArray, isNull, lt, notInArray, or, type SQL, sql } from 'drizzle-orm';
-import { CONFIG, type Config } from './config.js';
+import { CONCURRENT_TAB_SECONDS, CONFIG, type Config } from './config.js';
 import { accounts, sessions } from './schema.js';
 import { SessionGuard } from './session-guard.js';
 
@@ -30,8 +30,6 @@ export interface Refreshed {
   refresh?: IssuedToken;
 }
 
-/** Two tabs can refresh in the same second. The slower one is not a thief. */
-const CONCURRENT_TAB_SECONDS = 60;
 const HOUR_MS = 60 * 60 * 1000;
 
 @Injectable()
@@ -237,10 +235,11 @@ export class SessionService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * The configuration decides who is an administrator, and only this gives or takes the role:
-   * an instance that still runs with the old list cannot give it back. Those on the list have
-   * an account before their first login. Those taken off lose the role and their open sessions
-   * together, because a session keeps the role it was opened with.
+   * The configuration decides who is an administrator, and only this gives or takes the role. It
+   * runs at the start, so the last instance to start decides: one that still runs with the old
+   * list gives nothing back. Those on the list have an account before their first login. Those
+   * taken off lose the role and their open sessions together, because a session keeps the role it
+   * was opened with.
    */
   private async applyAdminList(): Promise<void> {
     const emails = this.config.ADMIN_EMAILS;

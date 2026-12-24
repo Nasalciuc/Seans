@@ -62,6 +62,8 @@ export class OtpService {
 
     const challengeId = randomBytes(18).toString('base64url');
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    // Taken before the code is saved, so that no email goes out after the code has expired.
+    const expiresAt = new Date(Date.now() + CODE_TTL_SECONDS * 1000);
     try {
       await this.redis
         .multi()
@@ -69,7 +71,6 @@ export class OtpService {
         .expire(keyOf(challengeId), CODE_TTL_SECONDS)
         .exec();
       // Not through the outbox: a lost code costs one more click, a late one is worthless.
-      const expiresAt = new Date(Date.now() + CODE_TTL_SECONDS * 1000);
       await this.bus.publish('auth.otp.requested', { email, code, locale, expiresAt });
     } catch (error) {
       this.logger.error({ err: error }, 'could not send a code');
