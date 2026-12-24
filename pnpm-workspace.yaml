@@ -1,0 +1,84 @@
+packages:
+  - apps/*
+  - packages/*
+  - tests/*
+  - tools/*
+
+# Supply chain: a version must be public for a week before we install it.
+minimumReleaseAge: 10080
+
+# Install scripts are blocked unless a package is listed here.
+allowBuilds:
+  "@bufbuild/buf": false
+  "@parcel/watcher": false
+  "@scarf/scarf": false
+  esbuild: false
+  protobufjs: false
+  sharp: false
+
+# NestJS pins its own Fastify patch version; two copies would mean two sets of types.
+overrides:
+  fastify: "catalog:"
+  # drizzle-kit loads its configuration through an old esbuild with a known flaw.
+  "@esbuild-kit/core-utils>esbuild": "^0.25.0"
+  # Only its optional compiler plugin needs an older TypeScript, and we do not use it.
+  "@nestjs/swagger>typescript:peer": "^7.0.0"
+
+# It reads our sources through the compiler's JavaScript API, which TypeScript 7.0 does not have.
+# 7.1 does: this goes away with the next update.
+packageExtensions:
+  dependency-cruiser:
+    dependencies:
+      typescript: ^6.0.3
+
+# One version of every shared dependency, for the whole repo.
+catalog:
+  "@biomejs/biome": ^2.6.0
+  "@bufbuild/buf": ^1.70.0
+  "@bufbuild/protobuf": ^2.15.0
+  "@fastify/cookie": ^11.1.0
+  "@fastify/helmet": ^13.2.0
+  "@fastify/static": ^10.1.10
+  "@grpc/grpc-js": ^1.14.0
+  "@grpc/proto-loader": ^0.8.0
+  "@nestjs/common": ^12.7.0
+  "@nestjs/core": ^12.7.0
+  "@nestjs/microservices": ^12.7.0
+  "@nestjs/platform-fastify": ^12.7.0
+  "@nestjs/schedule": ^12.0.0
+  "@nestjs/swagger": ^12.1.0
+  "@nestjs/testing": ^12.7.0
+  "@playwright/test": ^1.66.0
+  "@prometheus-io/client": ^0.16.0
+  "@tailwindcss/postcss": ^4.3.0
+  "@tanstack/react-query": ^5.108.0
+  "@types/node": ^26.6.0
+  "@types/nodemailer": ^8.0.0
+  "@types/pg": ^8.23.0
+  "@types/react": ^19.3.0
+  "@types/react-dom": ^19.3.0
+  amqp-connection-manager: ^5.0.0
+  amqplib: ^2.4.0
+  clsx: ^2.1.0
+  concurrently: ^10.1.0
+  dependency-cruiser: ^18.9.0
+  drizzle-kit: ^0.31.0
+  drizzle-orm: ^0.45.0
+  fastify: ^5.12.0
+  ioredis: ^6.2.0
+  next: ^16.5.0
+  nodemailer: ^10.0.0
+  openapi-fetch: ^0.17.0
+  pg: ^8.23.0
+  pino: ^10.4.0
+  pino-pretty: ^13.1.0
+  react: ^19.3.0
+  react-dom: ^19.3.0
+  reflect-metadata: ^0.2.2
+  rxjs: ^7.8.2
+  tailwindcss: ^4.3.0
+  ts-proto: ^2.25.0
+  turbo: ^2.11.0
+  typescript: ^7.0.2
+  vitest: ^5.1.0
+  zod: ^4.6.0

@@ -1,0 +1,209 @@
+syntax = "proto3";
+
+package seans.catalog.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Films: what they are, how they are found, when they appear.
+service CatalogService {
+  rpc ListFilms(ListFilmsRequest) returns (ListFilmsResponse);
+  rpc SearchFilms(SearchFilmsRequest) returns (SearchFilmsResponse);
+  rpc GetFilm(GetFilmRequest) returns (GetFilmResponse);
+  // Films by id, for lists owned by other services. Unknown ids are left out.
+  rpc GetFilmsByIds(GetFilmsByIdsRequest) returns (GetFilmsByIdsResponse);
+  // What is released in a window of time.
+  rpc GetProgramme(GetProgrammeRequest) returns (GetProgrammeResponse);
+  rpc ListGenres(ListGenresRequest) returns (ListGenresResponse);
+
+  // Admin.
+  rpc UpsertFilm(UpsertFilmRequest) returns (UpsertFilmResponse);
+  rpc PublishFilm(PublishFilmRequest) returns (PublishFilmResponse);
+  rpc ImportFromTmdb(ImportFromTmdbRequest) returns (ImportFromTmdbResponse);
+}
+
+enum FilmKind {
+  FILM_KIND_UNSPECIFIED = 0;
+  FILM_KIND_FILM = 1;
+  FILM_KIND_SERIES = 2;
+}
+
+enum FilmSort {
+  FILM_SORT_UNSPECIFIED = 0;
+  FILM_SORT_RATING = 1;
+  FILM_SORT_YEAR = 2;
+  FILM_SORT_RECENT = 3;
+}
+
+message Genre {
+  string slug = 1;
+  string name = 2;
+  int32 film_count = 3;
+}
+
+// Our own rating, copied from the rating service so lists can be sorted without a call per film.
+message FilmRating {
+  int32 votes = 1;
+  double average = 2;
+  double weighted = 3;
+}
+
+// How to draw a typographic poster when a film has no image.
+message PosterArt {
+  string background = 1;
+  string ink = 2;
+  string accent = 3;
+  string motif = 4;
+}
+
+message Film {
+  string id = 1;
+  string slug = 2;
+  string title = 3;
+  int32 year = 4;
+  int32 duration_min = 5;
+  FilmKind kind = 6;
+  repeated Genre genres = 7;
+  FilmRating rating = 8;
+  optional google.protobuf.Timestamp release_at = 9;
+  optional string poster_url = 10;
+  optional PosterArt art = 11;
+  // The film's licence lets anyone watch it here.
+  bool open_licence = 12;
+  // Of `release_at`, the same number that events carry: an answer can be older than an event.
+  int32 release_version = 13;
+}
+
+message Credit {
+  string person = 1;
+  string role = 2;
+  optional string character = 3;
+}
+
+message ExternalRating {
+  string source = 1;
+  double value = 2;
+  int32 votes = 3;
+}
+
+message FilmDetails {
+  Film film = 1;
+  string original_title = 2;
+  string tagline = 3;
+  string overview = 4;
+  repeated Credit credits = 5;
+  repeated ExternalRating external_ratings = 6;
+  optional string trailer_youtube_id = 7;
+  optional int32 tmdb_id = 8;
+}
+
+message ListFilmsRequest {
+  string locale = 1;
+  optional string genre = 2;
+  optional FilmKind kind = 3;
+  // Only films that still have a release ahead of them.
+  bool upcoming_only = 4;
+  FilmSort sort = 5;
+  int32 limit = 6;
+  string cursor = 7;
+}
+
+message ListFilmsResponse {
+  repeated Film films = 1;
+  // Empty on the last page.
+  string next_cursor = 2;
+}
+
+message SearchFilmsRequest {
+  string locale = 1;
+  string query = 2;
+  int32 limit = 3;
+}
+
+message SearchFilmsResponse {
+  repeated Film films = 1;
+}
+
+message GetFilmRequest {
+  string locale = 1;
+  string slug = 2;
+}
+
+message GetFilmResponse {
+  FilmDetails film = 1;
+}
+
+message GetFilmsByIdsRequest {
+  string locale = 1;
+  repeated string ids = 2;
+}
+
+message GetFilmsByIdsResponse {
+  repeated Film films = 1;
+}
+
+message GetProgrammeRequest {
+  string locale = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+}
+
+message GetProgrammeResponse {
+  repeated Film films = 1;
+}
+
+message ListGenresRequest {
+  string locale = 1;
+}
+
+message ListGenresResponse {
+  repeated Genre genres = 1;
+}
+
+message FilmTranslation {
+  string locale = 1;
+  string title = 2;
+  string tagline = 3;
+  string overview = 4;
+}
+
+message UpsertFilmRequest {
+  // The slug is the natural key: the same slug twice updates the film.
+  string slug = 1;
+  string original_title = 2;
+  int32 year = 3;
+  int32 duration_min = 4;
+  FilmKind kind = 5;
+  repeated string genres = 6;
+  repeated FilmTranslation translations = 7;
+  repeated Credit credits = 8;
+  repeated ExternalRating external_ratings = 9;
+  optional string poster_url = 10;
+  optional PosterArt art = 11;
+  optional string trailer_youtube_id = 12;
+  optional int32 tmdb_id = 13;
+  bool open_licence = 14;
+}
+
+message UpsertFilmResponse {
+  string film_id = 1;
+}
+
+message PublishFilmRequest {
+  string film_id = 1;
+  optional google.protobuf.Timestamp release_at = 2;
+}
+
+message PublishFilmResponse {}
+
+message ImportFromTmdbRequest {
+  repeated int32 tmdb_ids = 1;
+}
+
+message ImportFromTmdbResponse {
+  message Result {
+    int32 tmdb_id = 1;
+    optional string film_id = 2;
+    optional string error = 3;
+  }
+  repeated Result results = 1;
+}

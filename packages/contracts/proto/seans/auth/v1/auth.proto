@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package seans.auth.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Accounts, one-time codes and sessions.
+// The caller's identity travels in gRPC metadata, never in the request body.
+service AuthService {
+  // Sends a one-time code. The answer is the same whether the address has an account or not.
+  rpc SendOtp(SendOtpRequest) returns (SendOtpResponse);
+  // Trades a code for a session. Creates the account on the first login.
+  rpc VerifyOtp(VerifyOtpRequest) returns (VerifyOtpResponse);
+  // What the account page shows to its owner.
+  rpc GetAccount(GetAccountRequest) returns (GetAccountResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
+  rpc RevokeAllSessions(RevokeAllSessionsRequest) returns (RevokeAllSessionsResponse);
+}
+
+message SendOtpRequest {
+  string email = 1;
+  string locale = 2;
+  // The client's address, used only for rate limiting.
+  string ip = 3;
+}
+
+message SendOtpResponse {
+  // Must come back with the code. Wrong guesses burn this challenge, not the address,
+  // so nobody can lock someone else out.
+  string challenge_id = 1;
+  int32 expires_in_seconds = 2;
+  int32 resend_after_seconds = 3;
+}
+
+message VerifyOtpRequest {
+  string challenge_id = 1;
+  string code = 2;
+  string user_agent = 3;
+}
+
+message VerifyOtpResponse {
+  string account_id = 1;
+  string access_token = 2;
+  google.protobuf.Timestamp access_expires_at = 3;
+  string refresh_token = 4;
+  google.protobuf.Timestamp refresh_expires_at = 5;
+  bool is_new_account = 6;
+}
+
+message GetAccountRequest {}
+
+message GetAccountResponse {
+  string email = 1;
+  google.protobuf.Timestamp created_at = 2;
+}
+
+message Session {
+  string id = 1;
+  string user_agent = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp last_seen_at = 4;
+  bool is_current = 5;
+}
+
+message ListSessionsRequest {}
+
+message ListSessionsResponse {
+  repeated Session sessions = 1;
+}
+
+message RevokeSessionRequest {
+  string session_id = 1;
+}
+
+message RevokeSessionResponse {}
+
+message RevokeAllSessionsRequest {}
+
+message RevokeAllSessionsResponse {
+  int32 revoked = 1;
+}

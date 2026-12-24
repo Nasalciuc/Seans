@@ -1,0 +1,68 @@
+# Only the databases, the queue and the mailbox: for the tests, and for running the services from
+# an editor. `pnpm infra` starts them.
+#
+# Passwords are the names of the roles, and every port is open to this computer only. None of
+# them is used by the demo, so both can run at the same time.
+name: seans-dev
+
+services:
+  postgres:
+    image: postgres:18.7-trixie
+    command: [postgres, -c, random_page_cost=1.1]
+    environment: { POSTGRES_HOST_AUTH_METHOD: trust }
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      {
+        test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres],
+        interval: 10s,
+        start_period: 60s,
+        start_interval: 1s,
+      }
+
+  redis-state:
+    image: valkey/valkey:9.1.4-trixie
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      &answers {
+        test: [CMD, valkey-cli, ping],
+        interval: 10s,
+        start_period: 30s,
+        start_interval: 1s,
+      }
+
+  redis-cache:
+    image: valkey/valkey:9.1.4-trixie
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck: *answers
+
+  rabbitmq:
+    image: rabbitmq:4.3.8
+    hostname: rabbitmq
+    # What is in the queues: http://localhost:15672, as guest with the password guest.
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    configs: [{ source: rabbitmq_plugins, target: /etc/rabbitmq/enabled_plugins }]
+    volumes: ["rabbitmq:/var/lib/rabbitmq"]
+    healthcheck:
+      {
+        test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity],
+        interval: 30s,
+        timeout: 15s,
+        start_period: 90s,
+        start_interval: 3s,
+      }
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    # http://localhost:8026
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8026:8025"]
+
+configs:
+  # Tests ask it for an empty broker of their own, so they do not touch the queues of `pnpm dev`.
+  rabbitmq_plugins: { content: "[rabbitmq_management]." }
+
+volumes:
+  postgres:
+  rabbitmq:

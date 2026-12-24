@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package seans.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Business events. RabbitMQ carries them as proto3 JSON inside one envelope,
+// so they can be read in its console. The routing key is the event type.
+//
+// They can come twice, and in any order. One that says how something is now has a version, which
+// grows with every change: whoever keeps a copy takes only what is newer than what it has.
+//
+//   auth.otp.requested       auth     -> notification
+//   catalog.film.published   catalog  -> rating, and playback (from F3)
+//   rating.film.updated      rating   -> catalog
+
+message OtpRequested {
+  string email = 1;
+  string code = 2;
+  string locale = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message FilmPublished {
+  string film_id = 1;
+  string slug = 2;
+  optional google.protobuf.Timestamp release_at = 3;
+  int32 version = 4;
+}
+
+message FilmRatingUpdated {
+  string film_id = 1;
+  int32 votes = 2;
+  double average = 3;
+  double weighted = 4;
+  int32 version = 5;
+}
