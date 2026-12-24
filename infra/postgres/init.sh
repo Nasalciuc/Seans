@@ -15,7 +15,7 @@ read_password() { # variable, role, secret
     printf -v "$1" '%s' "$2"
     return
   fi
-  if ! [[ $(<"$file") =~ ^[a-z]+://[^:@/]+:([^@/]+)@[^?]+$ ]]; then
+  if ! [[ $(<"$file") =~ ^[a-z]+://[^:@/?]+:([^@/?]+)@[^?]+$ ]]; then
     echo "$3 has to look like postgres://role:password@host/database" >&2
     exit 1
   fi
