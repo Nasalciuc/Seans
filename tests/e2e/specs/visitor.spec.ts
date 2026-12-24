@@ -301,7 +301,7 @@ test('the lights go down for every text at once', async ({ page }) => {
   expect(wrong).toEqual([]);
 });
 
-test('the lights stay off after a reload, without a white flash', async ({ page }) => {
+test('the lights stay off after a reload, without a white flash', async ({ page, problems }) => {
   await page.goto('/ro');
   await page.getByRole('button', { name: 'Stinge lumina' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sala');
@@ -318,4 +318,10 @@ test('the lights stay off after a reload, without a white flash', async ({ page 
   expect(await page.evaluate('firstFrame')).toBe('sala');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sala');
   await expect(page.getByRole('button', { name: 'Aprinde lumina' })).toBeVisible();
+
+  // This page is made by the browser alone, and the script in its head does not run.
+  await page.goto('/ro/nu-exista');
+  await expect(page.getByRole('button', { name: 'Aprinde lumina' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'sala');
+  await expectProblem(problems, /status of 404 .*\/ro\/nu-exista$/);
 });
