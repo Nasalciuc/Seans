@@ -48,7 +48,9 @@ describe('EventBus', () => {
     await bus('flaky').subscribe({
       'rating.film.updated': async () => {
         attempts += 1;
-        if (attempts < 3) throw new Error('not yet');
+        // Such an answer, of somebody else, says nothing about the event.
+        if (attempts === 1) JSON.parse('<h1>502 Bad Gateway</h1>');
+        if (attempts === 2) throw new Error('not yet');
       },
     });
     await bus('sender').publish('rating.film.updated', data);
@@ -90,6 +92,30 @@ describe('EventBus', () => {
     await bus('sender').publish('rating.film.updated', data);
     await eventually(async () => expect(await waiting(`${service}.dlq`)).toBe(1));
     expect(attempts).toBe(1);
+
+    await withBroker(broker.url, async (channel) => {
+      channel.sendToQueue(service, Buffer.from('not an event'));
+      await channel.close();
+    });
+    await eventually(async () => expect(await waiting(`${service}.dlq`)).toBe(2));
+    expect(attempts).toBe(1);
+  });
+
+  it('does not lose an event when the queue it should wait in is gone', async () => {
+    const service = 'robbed';
+    let attempts = 0;
+    await bus(service).subscribe({
+      'rating.film.updated': async () => {
+        attempts += 1;
+        throw new Error('always');
+      },
+    });
+    await withBroker(broker.url, async (channel) => {
+      for (const name of ['retry.1', 'dlq']) await channel.deleteQueue(`${service}.${name}`);
+    });
+    await bus('sender').publish('rating.film.updated', data);
+    await eventually(async () => expect(attempts).toBe(3));
+    await eventually(async () => expect(await waiting(`${service}.dlq`)).toBe(1));
   });
 
   it('does not call an event sent when no queue takes it', async () => {
