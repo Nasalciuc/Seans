@@ -52,6 +52,11 @@ for (let page = 1; imported < wanted; page++) {
     await catalog.publishFilm({ filmId, releaseAt: undefined }, { identity: admin });
     imported += 1;
   }
+  // One of them can be incomplete there. If all are left out, the reason is here.
+  if (imported === 0) {
+    console.error('Not one film could be imported. After a new token, restart the catalogue.');
+    process.exit(1);
+  }
   console.log(`${imported} films`);
 }
 catalog.close();
