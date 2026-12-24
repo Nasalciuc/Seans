@@ -18,6 +18,7 @@ import { button, field } from '@/shared/ui/button';
 import { Empty } from '@/shared/ui/empty';
 import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
+import { NoAnswer } from '@/shared/ui/no-answer';
 import { Problem } from '@/shared/ui/problem';
 
 export function Account() {
@@ -53,22 +54,11 @@ export function Account() {
         <LogOut />
       </div>
       {me.data && <Name key={me.data.id} me={me.data} />}
-      {me.isError && !me.data && <TryAgain error={me.error} again={me.refetch} />}
+      {!me.data && <NoAnswer to={me} />}
       {/* As tall as the form, so that nothing moves when it comes. */}
       {me.isPending && <div className="min-h-52.5 sm:min-h-37.5" aria-busy="true" />}
       <Devices />
     </div>
-  );
-}
-
-function TryAgain({ error, again }: { error: Error; again: () => unknown }) {
-  const { locale, t } = useI18n();
-  return (
-    <Empty alert title={errorText(error, t, locale)}>
-      <button type="button" onClick={() => again()} className={button('plain')}>
-        {t.errors.retry}
-      </button>
-    </Empty>
   );
 }
 
@@ -165,22 +155,24 @@ function Devices() {
   const leave = useLeave();
   const account = useAccount();
   const api = personalApi(account);
+  const queryKey = mine(account, 'sessions');
   const sessions = useQuery({
-    queryKey: mine(account, 'sessions'),
+    queryKey,
     queryFn: () => unwrap(api.GET('/api/v1/me/sessions')),
   });
   const close = useMutation({
     mutationFn: (id: string) =>
       unwrap(api.DELETE('/api/v1/me/sessions/{id}', { params: { path: { id } } })),
-    // Taken off here. If the list were asked for again and did not come, the device would still
-    // be there, as if it had not been closed.
-    onSuccess: (_, closed) =>
-      keepMine<SessionList | undefined>(
+    onSuccess: async (_, closed) => {
+      // If the new list does not come, the old one is at least right about this device.
+      await keepMine<SessionList | undefined>(
         queries,
         account,
         ['sessions'],
         (list) => list && { sessions: list.sessions.filter(({ id }) => id !== closed) },
-      ),
+      );
+      await queries.invalidateQueries({ queryKey });
+    },
   });
   const closeAll = useMutation({
     mutationFn: async () => {
@@ -193,12 +185,13 @@ function Devices() {
   });
   const isClosing = close.isPending || closeAll.isPending;
   if (sessions.isPending) return null;
-  if (!sessions.data) return <TryAgain error={sessions.error} again={sessions.refetch} />;
+  if (!sessions.data) return <NoAnswer to={sessions} />;
   return (
     <section aria-labelledby="dispozitive">
       <h2 id="dispozitive" className="mb-3 font-display text-lg font-semibold">
         {t.account.devices}
       </h2>
+      <NoAnswer to={sessions} />
       <ul className="border-t border-line">
         {sessions.data.sessions.map((session) => (
           <li
