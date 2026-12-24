@@ -218,15 +218,18 @@ test('a film still to come cannot be rated yet', async ({ page }) => {
 });
 
 test('whoever finds a page from before the premiere gets the new one at once', async ({ page }) => {
-  await page.clock.install({ time: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  const nextMonth = Date.now() + 30 * 24 * 60 * 60 * 1000;
+  await page.clock.install({ time: nextMonth });
+  // From here on, time passes only when we say so.
+  await page.clock.pauseAt(nextMonth + 1000);
+  await page.goto('/ro/film/gradina-de-noapte');
+  await expect(page.getByText('A apărut chiar acum')).toBeVisible();
   const again = page.waitForRequest(
     (request) => request.url().includes('/gradina-de-noapte') && request.headers().rsc === '1',
-    { timeout: 10_000 },
+    { timeout: 5000 },
   );
-  await page.goto('/ro/film/gradina-de-noapte');
-  const opened = Date.now();
+  await page.clock.runFor(1500);
   await again;
-  expect(Date.now() - opened).toBeLessThan(3000);
 });
 
 test('the lights go down for every text at once', async ({ page }) => {
