@@ -19,7 +19,8 @@ export function Empty({
   const Title = wholePage ? 'h1' : 'h2';
   return (
     <div {...(alert && { role: 'alert' })} className="grid max-w-xl justify-items-start gap-3 py-8">
-      <Title className="font-display text-lg font-semibold">{title}</Title>
+      {/* It can hold what somebody has searched for, also a word longer than the screen. */}
+      <Title className="font-display text-lg font-semibold wrap-anywhere">{title}</Title>
       {text && <p className="text-muted">{text}</p>}
       {children && <div className="pt-2">{children}</div>}
     </div>

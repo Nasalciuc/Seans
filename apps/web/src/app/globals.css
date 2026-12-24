@@ -106,7 +106,8 @@ html[data-dimming] * {
   --text-lg--line-height: 1.45;
   --text-xl: 1.75rem;
   --text-xl--line-height: 1.15;
-  --text-2xl: 2.5rem;
+  /* A little smaller on the narrowest phones, where „посмотреть” would not fit. */
+  --text-2xl: clamp(2.25rem, 11.5vw, 2.5rem);
   --text-2xl--line-height: 1.08;
   --text-3xl: 4rem;
   --text-3xl--line-height: 1;

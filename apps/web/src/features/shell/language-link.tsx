@@ -28,7 +28,7 @@ function LinkTo({ query }: { query: string }) {
   const short = other === 'ru' ? 'РУ' : 'RO';
   return (
     <a
-      href={path.replace(/^\/\w+/, `/${other}`) + query}
+      href={path.replace(/^\/[^/]+/, `/${other}`) + query}
       hrefLang={other}
       lang={other}
       title={t.header.language}

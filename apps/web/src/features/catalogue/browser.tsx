@@ -83,12 +83,12 @@ export function Browser({
   // A film whose rating has fallen since the first page comes again with the next one.
   const list = [...new Map(loaded?.map((film) => [film.id, film])).values()];
   const select =
-    'h-12 rounded-full border-[1.5px] border-line bg-surface pr-3 pl-4 hover:border-muted';
+    'h-12 min-w-0 rounded-full border-[1.5px] border-line bg-surface pr-3 pl-4 hover:border-muted';
 
   return (
-    <div className="grid gap-7">
+    <div className="grid gap-7 *:min-w-0">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <label className="flex items-center gap-3">
+        <label className="flex max-w-full items-center gap-3">
           <span className="text-sm text-muted">{t.catalogue.sort}</span>
           <select
             value={sort}
@@ -102,7 +102,7 @@ export function Browser({
             <option value="recent">{t.catalogue.byAge}</option>
           </select>
         </label>
-        <label className="flex items-center gap-3">
+        <label className="flex max-w-full items-center gap-3">
           <span className="text-sm text-muted">{t.catalogue.kind}</span>
           <select
             value={kind ?? ''}

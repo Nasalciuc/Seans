@@ -177,7 +177,9 @@ describe('replicas', () => {
     );
   };
 
-  it('a replica added later gets its share, without restarting anyone', async () => {
+  // Longer than the wait for the replica, and the calls after it.
+  const timeout = 15_000;
+  it('a replica added later gets its share, without restarting anyone', { timeout }, async () => {
     const [first, second] = HOSTS as [string, string];
     const port = await start(first, 0);
     const addresses = [{ address: first, family: 4 }];

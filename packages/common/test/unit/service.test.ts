@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { Controller, Get } from '@nestjs/common';
 import { UsersServiceService } from '@seans/contracts/users';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createGrpcClient, grpcServerOptions } from '../../src/grpc.js';
@@ -89,6 +90,28 @@ describe('a service', () => {
         /grpc_server_duration_seconds_count\{method="getMe",code="CANCELLED"\} 1/,
       ),
     );
+  });
+
+  it('answers in its own words also when an address cannot be read', async () => {
+    class Films {
+      find() {}
+    }
+    Controller('films')(Films);
+    const find = Object.getOwnPropertyDescriptor(Films.prototype, 'find') as PropertyDescriptor;
+    Get(':slug')(Films.prototype, 'find', find);
+    const port = await freePort();
+    const service = await createService({
+      module: { module: class FilmsModule {}, controllers: [Films] },
+      logger: testLogger,
+      http: { port, trustedProxies: [] },
+    });
+    onTestFinished(() => service.close());
+
+    for (const slug of ['%ff', 'a'.repeat(101)]) {
+      const response = await fetch(`http://127.0.0.1:${port}/films/${slug}`);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: { code: 'invalid_request' } });
+    }
   });
 
   it('does not start without its port, nor without the one for health checks', async () => {

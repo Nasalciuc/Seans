@@ -21,8 +21,9 @@ export function Ticket({ film, locale, eager }: { film: Film; locale: Locale; ea
       <div className="ticket-top overflow-hidden rounded-t-ticket">
         <Poster {...film} {...(eager && { eager })} />
       </div>
-      <div className="ticket-stub flex min-h-18 items-center justify-between gap-3 rounded-b-ticket bg-surface px-4 pt-3.5 pb-3 text-ink">
-        <span className="min-w-0 text-sm text-muted">
+      {/* On the narrowest phone the hour goes below the year: there is no room next to it. */}
+      <div className="ticket-stub flex min-h-18 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-b-ticket bg-surface px-4 pt-3.5 pb-3 text-ink">
+        <span className="min-w-0 flex-[1_1_2.5rem] text-sm text-muted">
           {/* Our own posters carry the title, but as a picture. */}
           <span className={film.posterUrl ? 'block truncate font-semibold text-ink' : 'sr-only'}>
             {film.title}
@@ -33,7 +34,7 @@ export function Ticket({ film, locale, eager }: { film: Film; locale: Locale; ea
           <span className="block">{film.year}</span>
         </span>
         {upcoming && film.releaseAt ? (
-          <span className="shrink-0 text-right">
+          <span className="ml-auto shrink-0 text-right">
             <span className="block text-xs text-muted">
               {formatShortDay(locale, film.releaseAt)}
             </span>

@@ -65,6 +65,7 @@ export interface FilmInput {
   openLicence: boolean;
 }
 
+/** More premieres than two months have. It only keeps the answer from growing without end. */
 const PROGRAMME_LIMIT = 200;
 /** Search is public and the most expensive query here: it gets a quarter of the usual time. */
 const SEARCH_TIMEOUT = '500ms';

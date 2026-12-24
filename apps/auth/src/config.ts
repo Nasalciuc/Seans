@@ -2,6 +2,8 @@ import { baseConfig, csv, loadConfig, port, seconds } from '@seans/common/config
 import { z } from 'zod';
 
 const DAY = 24 * 60 * 60;
+/** Two tabs can refresh in the same second. The slower one is not a thief. */
+export const CONCURRENT_TAB_SECONDS = 60;
 
 const schema = z.object({
   ...baseConfig,
@@ -21,7 +23,8 @@ const schema = z.object({
   ACCESS_TTL_SECONDS: seconds(15 * 60),
   ADMIN_ACCESS_TTL_SECONDS: seconds(5 * 60),
   REFRESH_TTL_SECONDS: seconds(30 * DAY),
-  ROTATE_AFTER_SECONDS: seconds(DAY),
+  /** Longer than that: after a second rotation, the slower tab would look like a thief again. */
+  ROTATE_AFTER_SECONDS: z.coerce.number().int().gt(CONCURRENT_TAB_SECONDS).default(DAY),
 
   ADMIN_EMAILS: csv().transform((emails) => [...new Set(emails.map((e) => e.toLowerCase()))]),
   /** The only site allowed to use the refresh cookie. */

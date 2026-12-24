@@ -57,7 +57,9 @@ export function Reviews({
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_20rem] lg:gap-16">
       <div className="order-2 lg:order-1">
-        {list?.length === 0 && <p className="text-muted">{t.reviews.empty}</p>}
+        <p role="status" className="text-muted">
+          {list?.length === 0 && t.reviews.empty}
+        </p>
         <ul aria-busy={reviews.isPending} className="grid gap-8">
           {list?.map((review) => (
             <ReviewItem key={review.id} review={review} />
@@ -93,7 +95,8 @@ function ReviewItem({ review }: { review: Review }) {
       >
         {review.vote ?? '–'}
       </span>
-      <div className="grid gap-1">
+      {/* People also write words longer than the screen. */}
+      <div className="grid gap-1 wrap-anywhere">
         <p>
           <span className="font-semibold">{review.author ?? t.reviews.anonymous}</span>
           {review.vote !== null && <span className="sr-only">, {review.vote} / 10</span>}
@@ -169,7 +172,7 @@ function MyReview({ filmId }: { filmId: string }) {
         {mine && (
           <>
             <h3 className="font-semibold">{t.reviews.yours}</h3>
-            <p className="whitespace-pre-line text-muted">{mine}</p>
+            <p className="whitespace-pre-line text-muted wrap-anywhere">{mine}</p>
           </>
         )}
         <button type="button" onClick={() => setDraft(mine ?? '')} className={button('plain')}>

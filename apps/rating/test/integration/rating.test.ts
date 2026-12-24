@@ -75,6 +75,7 @@ describe('rating', () => {
   /** Of the catalogue. */
   let bus: EventBus;
   let sql: Client;
+  let settings: Record<string, string>;
   let app: INestApplicationContext;
   let rating: GrpcClient<typeof RatingServiceService>;
 
@@ -96,18 +97,20 @@ describe('rating', () => {
         announced.push(event);
       },
     });
-    const port = await freePort();
-    const config = readConfig({
-      GRPC_PORT: String(port),
+    settings = {
+      GRPC_PORT: String(await freePort()),
       DATABASE_URL: database.url,
       RABBITMQ_URL: broker.url,
       CATALOG_URL: fake.url,
-    });
-    app = await createService(serviceOptions(config, testLogger));
+    };
+    app = await start();
     opened.defer(() => app.close());
-    rating = createGrpcClient(RatingServiceService, `127.0.0.1:${port}`);
+    rating = createGrpcClient(RatingServiceService, `127.0.0.1:${settings.GRPC_PORT}`);
     opened.defer(() => rating.close());
   });
+
+  const start = (changes = {}) =>
+    createService(serviceOptions(readConfig({ ...settings, ...changes }), testLogger));
 
   const statsOf = async (filmId: string) =>
     (await rating.getFilmStats({ filmIds: [filmId] })).stats[0];
@@ -251,6 +254,21 @@ describe('rating', () => {
         6000,
       );
       expect(Date.now()).toBeGreaterThanOrEqual(born + HOUR_MS);
+    });
+
+    it('takes back no vote before it is counted, also when new accounts wait less', async () => {
+      const [filmId, born] = [crypto.randomUUID(), Date.now()];
+      const [ana, ion] = [bornAt(born), bornAt(born)];
+      for (const who of [ana, ion]) await rating.putVote({ filmId, value: 3 }, person(who));
+      const GRPC_PORT = String(await freePort());
+      const restarted = await start({ GRPC_PORT, NEW_ACCOUNT_DELAY_SECONDS: '0' });
+      onTestFinished(() => restarted.close());
+      const votes = restarted.get(VotesRepository);
+      expect((await votes.put(ana, filmId, 9))?.getTime()).toBe(born + HOUR_MS);
+      await votes.remove(ion, filmId);
+      await votes.put(bornAt(born), filmId, 7);
+      const onlyTheLast = { votes: 1, histogram: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0] };
+      await eventually(async () => expect(await statsOf(filmId)).toMatchObject(onlyTheLast));
     });
 
     it('tells the catalogue, but not at every vote', async () => {

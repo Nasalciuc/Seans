@@ -17,12 +17,23 @@ await app.prepare();
 const handle = app.getRequestHandler();
 
 const server = createServer((request, response) => {
+  // Next answers 500, as if the fault were ours. Those who look for holes send many of them.
+  if (!isReadable(request.url)) return response.writeHead(400).end();
   addPolicy(response);
   handle(request, response).catch((error: Error) => {
     log('error', 'request failed', { err: error.stack });
     response.destroy();
   });
 });
+
+function isReadable(address = ''): boolean {
+  try {
+    decodeURIComponent(address.replace(/\?.*/, ''));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Next lets whoever has a copy of a page show it for a year, while it asks for a new one. Browsers

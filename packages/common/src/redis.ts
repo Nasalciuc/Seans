@@ -15,6 +15,8 @@ export function createRedis(url: string, name: string, logger: Logger): Redis {
     socketTimeout: 1000,
     // Whoever asked has gone on without the answer. Sent once more, a hit would count twice.
     autoResendUnfulfilledCommands: false,
+    // Valkey has no such notifications, and a server that has them could lift both limits.
+    maintNotifications: 'disabled',
     maxRetriesPerRequest: 1,
     retryStrategy: (attempt) => Math.min(attempt * 200, 5000),
   });

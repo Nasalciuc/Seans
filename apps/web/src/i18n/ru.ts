@@ -66,7 +66,7 @@ export const ru: Messages = {
 
   search: { title: 'Поиск' },
   login: { title: 'Вход', description: 'Вход по коду из письма.' },
-  account: { title: 'Ваш аккаунт' },
+  account: { title: 'Аккаунт' },
   watchlist: { title: 'Хочу посмотреть' },
 
   footer: {

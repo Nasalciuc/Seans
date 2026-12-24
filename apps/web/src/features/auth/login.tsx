@@ -61,6 +61,8 @@ export function Login() {
     event.preventDefault();
     askForCode(email.trim());
   };
+  // What was wrong with another address is not about this one, however late it turns out.
+  const problem = send.variables === email.trim() ? send.error : null;
 
   if (challenge) {
     return (
@@ -94,16 +96,12 @@ export function Login() {
           // biome-ignore lint/a11y/noAutofocus: the only field on the page
           autoFocus
           value={email}
-          onChange={(event) => {
-            setEmail(event.target.value);
-            // What was wrong with the address before is no longer about this one.
-            if (send.isError) send.reset();
-          }}
-          aria-invalid={send.isError}
+          onChange={(event) => setEmail(event.target.value)}
+          aria-invalid={problem !== null}
           aria-describedby="email-problema"
           className={field}
         />
-        <FieldProblem id="email-problema" error={send.error} />
+        <FieldProblem id="email-problema" error={problem} />
       </div>
       <button type="submit" disabled={send.isPending} className={button('primary', 'w-full')}>
         {t.login.send}
@@ -163,14 +161,14 @@ function Code({
       }}
       className="grid gap-5"
     >
-      <p className="text-muted">{fill(t.login.sent, { email: challenge.email })}</p>
-      <div className="grid gap-2">
+      <p className="text-muted wrap-anywhere">{fill(t.login.sent, { email: challenge.email })}</p>
+      <div className="@container grid gap-2">
         <label htmlFor="cod" className="font-semibold">
           {t.login.code}
         </label>
         {/* One real field under six flaps: pasting, autofill and screen readers all work. */}
         <div className="relative w-fit rounded-ticket has-focus-visible:outline-3 has-focus-visible:outline-offset-6 has-focus-visible:outline-accent">
-          <span aria-hidden="true" className="flex gap-1.5 text-[2rem]">
+          <span aria-hidden="true" className="flex gap-1.5 text-[min(2rem,9.9cqw)]">
             {Array.from({ length: CODE_LENGTH }, (_, i) => (
               <span key={i} className="flap">
                 <span key={code[i] ?? 'blank'} className={code[i] ? 'flap-turn' : 'opacity-30'}>
