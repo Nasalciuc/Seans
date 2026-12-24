@@ -65,7 +65,9 @@ test('a vote can be changed, and taken back by pressing it again', async ({ page
 
 test('a vote survives a lost connection', async ({ page, context, problems }) => {
   await page.goto('/ro/intra?dupa=/ro/film/charge');
+  const known = page.waitForResponse(/\/me\/films\//);
   await login(page);
+  await known;
   await expect(page.getByRole('radio')).toHaveCount(10);
   await context.setOffline(true);
   await page.getByRole('radio', { name: /^7,/ }).click();

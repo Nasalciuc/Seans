@@ -18,6 +18,6 @@ saved, but count when the account is an hour old, so accounts made in the minute
 change nothing in it. A script that waits gets through: this slows it down and no more. The hour is
 the default of `NEW_ACCOUNT_DELAY_SECONDS`, and the demo has none.
 
-**How we know.** `apps/rating/test/integration`: 10,000 votes sent at once, with double clicks and
-changed minds, while three loops add up side by side, each on a connection of its own, as three
-instances would. The histogram comes out exactly as recounted from `votes`.
+**How we know.** `apps/rating/test/integration`: 10,000 votes, a hundred at a time, with double
+clicks and changed minds, while three loops add up side by side, each on a connection of its own,
+as three instances would. The histogram comes out exactly as recounted from `votes`.

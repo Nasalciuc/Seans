@@ -5,7 +5,8 @@ differ from person to person, every visit reaches our servers.
 
 **Decision.** No HTML depends on who asks. A page is made at most once every 30 seconds and can
 sit in a CDN. What is personal (my vote, my list) is a separate request, made by the browser after
-the page is on the screen. The server that makes pages has no access to tokens at all.
+the page is on the screen. The server that makes pages has no access to tokens at all: Traefik
+takes the cookies off a request before it gets there.
 
 **What it costs.**
 
