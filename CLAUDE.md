@@ -14,7 +14,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every com
 pnpm test:integration  # needs `pnpm infra`
 
 pnpm gen               # after a change in packages/contracts/proto
-pnpm --filter @seans/<service> db:generate   # after a change in its schema.ts
+pnpm --filter @seans/users db:generate   # after a change in that service's schema.ts
 ```
 
 ## Rules that hold the system together
