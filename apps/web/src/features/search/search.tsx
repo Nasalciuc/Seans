@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { publicApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import type { Film } from '@/shared/api/types';
@@ -59,7 +59,7 @@ export function Search() {
       unwrap(publicApi.GET('/api/v1/search', { params: { query: { locale, q: query } } })),
     placeholderData: (previous) => previous,
   });
-  const films = useDeferredValue(query.length >= SHORTEST ? search.data?.films : undefined);
+  const films = query.length >= SHORTEST ? search.data?.films : undefined;
   // What was found for the words before stays until the new answer comes, and looks old.
   const isOld = films !== undefined && search.isPlaceholderData;
 
