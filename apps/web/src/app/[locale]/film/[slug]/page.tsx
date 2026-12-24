@@ -14,6 +14,7 @@ import { fill, formatDuration, formatNumber, formatRating, genreInText } from '@
 import { formatDay, formatTime } from '@/shared/lib/time';
 import { Countdown } from '@/shared/ui/countdown';
 import { Poster } from '@/shared/ui/poster';
+import { fittingSize } from '@/shared/ui/title-width';
 
 type Props = PageParams<{ slug: string }>;
 
@@ -54,16 +55,21 @@ export default async function FilmPage(props: Props) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: structuredData(film) }}
       />
-      <div className="grid gap-x-14 gap-y-10 md:grid-cols-[minmax(0,19rem)_1fr] lg:grid-cols-[minmax(0,24rem)_1fr]">
+      <div className="grid grid-cols-1 gap-x-14 gap-y-10 md:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
         <div className="mx-auto w-full max-w-60 self-start sm:max-w-72 md:sticky md:top-8 md:max-w-none">
           <div className="overflow-hidden rounded-ticket">
             <Poster {...film} eager />
           </div>
         </div>
 
-        <div className="grid content-start gap-7">
-          <header className="grid gap-3">
-            <h1 className="font-display text-[clamp(2rem,5vw,3.75rem)] leading-[1.02] font-extrabold tracking-[-0.03em]">
+        <div className="grid grid-cols-1 content-start gap-7">
+          <header className="@container grid grid-cols-1 gap-3">
+            <h1
+              style={{
+                fontSize: `clamp(1.5rem, ${fittingSize(film.title)}cqw, clamp(2rem, 5vw, 3.75rem))`,
+              }}
+              className="font-display leading-[1.02] font-extrabold tracking-[-0.03em]"
+            >
               {film.title}
             </h1>
             <p className="text-lg text-muted">

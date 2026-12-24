@@ -34,17 +34,20 @@ export function Hero({ film, releaseAt, locale, t, action }: Props) {
   return (
     <section
       aria-labelledby="premiera"
-      className="grid items-center gap-x-12 gap-y-12 pt-8 pb-16 lg:grid-cols-[1.1fr_1fr] lg:pt-14 lg:pb-20"
+      className="grid grid-cols-1 items-center gap-x-12 gap-y-12 pt-8 pb-16 lg:grid-cols-[1.1fr_1fr] lg:pt-14 lg:pb-20"
     >
       <div className="grid justify-items-start gap-5">
         <p className="text-lg first-letter:uppercase">{when}</p>
         <p className="font-display text-[clamp(4.75rem,13.5vw,10.5rem)] leading-[0.82] font-extrabold tracking-[-0.05em] text-accent">
           {formatTime(locale, releaseAt)}
         </p>
-        <h1 id="premiera" className="pt-2 font-display text-xl font-semibold sm:text-2xl">
+        <h1
+          id="premiera"
+          className="max-w-full min-w-0 pt-2 font-display text-xl font-semibold sm:text-2xl"
+        >
           {film.title}
         </h1>
-        <p className="max-w-[44ch] text-lg text-muted">{film.tagline}</p>
+        <p className="max-w-[min(44ch,100%)] min-w-0 text-lg text-muted">{film.tagline}</p>
         <Countdown to={releaseAt} />
         <div className="flex flex-wrap items-start gap-3 pt-3">
           {action}
