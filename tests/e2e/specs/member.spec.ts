@@ -5,6 +5,7 @@ import {
   expectProblem,
   login,
   newEmail,
+  overflow,
   taken,
   test,
   votes,
@@ -140,7 +141,7 @@ test('a review is written, shown as text, changed and deleted', async ({ page, p
   // Another try finds the review of the one before it, which failed.
   const mark = crypto.randomUUID();
   const attack = '<img src=x onerror="document.title=\'spart\'"> și <script>alert(1)</script>';
-  const text = `Scurt și vesel, cu un final bun. ${mark} ${attack}`;
+  const text = `Scurt și vesel, cu un final bun. ${mark} ${attack} Bravo${'o'.repeat(200)}!`;
   const listed = (words: string) =>
     page.getByRole('main').getByRole('listitem').filter({ hasText: words });
 
@@ -161,6 +162,9 @@ test('a review is written, shown as text, changed and deleted', async ({ page, p
   await page.reload();
   await expect(listed(text)).toBeVisible();
   await expect(page).toHaveTitle(/^Din mers!/);
+  // One long word must not make the page wider than a phone for everybody. The rest is done there.
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await overflow(page)).toBe(0);
 
   const changed = `La a doua vedere, finalul e și mai bun. ${mark}`;
   await page.getByRole('button', { name: 'Schimbă recenzia' }).click();

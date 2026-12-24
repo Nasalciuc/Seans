@@ -28,6 +28,10 @@ export const test = base.extend<{ problems: string[] }>({
 });
 export { expect };
 
+/** By how much the page is wider than the screen. */
+export const overflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
 /** Something the test itself has caused. It has to be there, and only it is forgiven. */
 export async function expectProblem(problems: string[], expected: RegExp): Promise<void> {
   await expect.poll(() => problems.some((problem) => expected.test(problem))).toBe(true);

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, expectProblem, test } from '../support';
+import { expect, expectProblem, newEmail, overflow, test } from '../support';
 
 // Colours are read right after the lights change, so nothing may still be on its way.
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
@@ -9,16 +9,46 @@ const PAGES = [
   '/ro',
   '/ru',
   '/ro/filme',
+  '/ru/filme',
   '/ro/film/sintel',
   '/ru/film/zece-minute-pana-la-marte',
   '/ro/film/ultimul-tramvai',
   '/ro/top',
   '/ro/cauta?q=casa',
+  // Longer than the screen, and it is repeated in the answer.
+  `/ro/cauta?q=${'casa'.repeat(20)}`,
   '/ro/intra',
+  '/ru/lista',
 ];
 
-const overflow = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** Pairs of texts that lie one over the other, as in a box too narrow for both. */
+const collisions = (page: Page) =>
+  page.evaluate(() => {
+    const lines: { text: Node; left: number; right: number; top: number; bottom: number }[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const text = texts.currentNode;
+      const element = text.parentElement;
+      // Menus are scrolled, or stay in place while the page goes by.
+      if (!element?.checkVisibility() || element.closest('.sr-only, nav')) continue;
+      const cut = element.closest('.truncate')?.getBoundingClientRect().right ?? Infinity;
+      const range = new Range();
+      range.selectNode(text);
+      for (const { left, right, top, height } of range.getClientRects()) {
+        // A line is about twice as tall as its letters.
+        const [from, to] = [top + height / 4, top + (height * 3) / 4];
+        lines.push({ text, left, right: Math.min(right, cut), top: from, bottom: to });
+      }
+    }
+    return lines.flatMap((a, i) =>
+      lines
+        .slice(i + 1)
+        .filter((b) => b.text !== a.text)
+        .filter((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)
+        .filter((b) => Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top))
+        .map((b) => `${a.text.nodeValue} | ${b.text.nodeValue}`),
+    );
+  });
 
 /** With the lights on and off. */
 async function expectNoBarriers(page: Page): Promise<void> {
@@ -43,9 +73,23 @@ for (const path of PAGES) {
     for (const width of [320, 768]) {
       await page.setViewportSize({ width, height: 640 });
       await expect.poll(() => overflow(page)).toBe(0);
+      expect(await collisions(page), `${width}`).toEqual([]);
     }
   });
 }
+
+test('there is room for the code too, on the narrowest phone', async ({ page }) => {
+  await page.route('**/api/v1/auth/otp', (route) =>
+    route.fulfill({ json: { challengeId: crypto.randomUUID(), resendAfterSeconds: 60 } }),
+  );
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/ro/intra');
+  await page.getByLabel('Adresa de email').fill(newEmail());
+  await page.getByRole('button', { name: 'Trimite codul' }).click();
+  await expect(page.getByLabel('Codul din email')).toBeFocused();
+  expect(await overflow(page)).toBe(0);
+  await expectNoBarriers(page);
+});
 
 test('the menu is in the header only where there is room for it', async ({ page }) => {
   const header = page.locator('header');
@@ -67,13 +111,25 @@ test('so does the page of a film in the minute it comes out', async ({ page }) =
   await expectNoBarriers(page);
 });
 
-test('an address that leads nowhere gets a page that everyone can use', async ({
-  page,
-  problems,
+// The second is longer than any address we give, and the last one is in no language.
+for (const path of ['/ro/film/nu-exista', `/ro/film/${'a'.repeat(101)}`, '/filme']) {
+  test(`${path.slice(0, 18)} leads nowhere, to a page that everyone can use`, async ({
+    page,
+    problems,
+  }) => {
+    await page.goto(path);
+    const title = page.getByRole('heading', { level: 1 });
+    await expect(title).toHaveText('Filmul ăsta nu e în program');
+    await expect(page.getByRole('link', { name: 'Înapoi la program' })).toBeVisible();
+    await expectNoBarriers(page);
+    await expectProblem(problems, new RegExp(`status of 404 .*${path}$`));
+  });
+}
+
+test('an address that cannot be read is refused, and is no failure of ours', async ({
+  request,
 }) => {
-  await page.goto('/ro/film/nu-exista');
-  const title = page.getByRole('heading', { level: 1 });
-  await expect(title).toHaveText('Filmul ăsta nu e în program');
-  await expectNoBarriers(page);
-  await expectProblem(problems, /status of 404 .*\/ro\/film\/nu-exista$/);
+  for (const path of ['/ro/film/%ff', '/api/v1/films/%ff']) {
+    expect((await request.get(path)).status(), path).toBe(400);
+  }
 });
