@@ -284,8 +284,13 @@ describe('catalog', () => {
 
     it('takes a newer rating and ignores an older one that arrives late', async () => {
       const filmId = await add({ slug: 'votat' });
+      const votesOnPage = async () =>
+        (await catalog.getFilm({ locale: 'ro', slug: 'votat' })).film?.film?.rating?.votes;
+      // Its page is in the cache from now on.
+      expect(await votesOnPage()).toBe(0);
       const rating = { filmId, average: 8, weighted: 7 };
       await deliver(bus, 'catalog', 'rating.film.updated', { ...rating, votes: 20, version: 2 });
+      expect(await votesOnPage()).toBe(20);
       await deliver(bus, 'catalog', 'rating.film.updated', { ...rating, votes: 10, version: 1 });
       const { films } = await catalog.getFilmsByIds({ locale: 'ro', ids: [filmId] });
       expect(films[0]?.rating?.votes).toBe(20);

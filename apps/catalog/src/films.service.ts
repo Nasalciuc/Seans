@@ -45,7 +45,12 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
 
   async onModuleInit(): Promise<void> {
     await this.bus.subscribe({
-      'rating.film.updated': ({ data }) => this.films.saveRating(data),
+      'rating.film.updated': async ({ data }) => {
+        const slug = await this.films.saveRating(data);
+        // Not the lists. While people vote, a rating comes every few seconds, and a list may be a
+        // minute behind.
+        if (slug) await this.cache.forget(...filmKeys(slug));
+      },
     });
     this.relay.start();
     this.cleanup.start();
@@ -114,17 +119,14 @@ export class FilmsService implements OnModuleInit, OnApplicationShutdown {
     }
   }
 
-  /**
-   * The film and every list, the genres among them: they say how many films each one has. New
-   * ratings do not come through here. While people vote they arrive every few seconds, and a
-   * list may be a minute behind.
-   */
+  /** The film and every list, the genres among them: they say how many films each one has. */
   private forget(slug: string): Promise<void> {
-    return this.cache.forget(LISTS, filmKey('ro', slug), filmKey('ru', slug));
+    return this.cache.forget(LISTS, ...filmKeys(slug));
   }
 }
 
 const filmKey = (locale: Locale, slug: string) => `film:${locale}:${slug}`;
+const filmKeys = (slug: string) => [filmKey('ro', slug), filmKey('ru', slug)];
 
 /** The cache keeps text, so dates have to be made again. */
 const revive = <T extends { releaseAt: string | null }>(film: T) => ({

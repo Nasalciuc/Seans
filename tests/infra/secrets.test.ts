@@ -1,7 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +46,17 @@ describe('pnpm secrets', () => {
     chmodSync(join(folder, 'tmdb_token'), 0o600);
     run('077');
     expect(closed()).toEqual([]);
+  });
+
+  it('leaves alone what is behind a link', () => {
+    const elsewhere = join(mkdtempSync(join(tmpdir(), 'elsewhere-')), 'token');
+    writeFileSync(elsewhere, 'mine', { mode: 0o600 });
+    symlinkSync(elsewhere, join(folder, 'tmdb_token'));
+    const { status, stderr } = run();
+    expect(status).toBe(0);
+    expect(stderr).toContain('tmdb_token is a link');
+    expect(statSync(elsewhere).mode & 0o777).toBe(0o600);
+    expect(read('tmdb_token')).toBe('mine');
   });
 
   it('makes what is missing and never touches what is there', () => {

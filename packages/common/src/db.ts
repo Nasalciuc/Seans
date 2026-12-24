@@ -1,3 +1,4 @@
+import { Socket } from 'node:net';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client, Pool } from 'pg';
@@ -16,6 +17,19 @@ export interface DatabaseHandle<S extends Record<string, unknown>> {
   pool: Pool;
 }
 
+/** Longer than any statement may take, so a server that is only busy has answered by then. */
+const SILENCE_MS = 5000;
+
+/**
+ * A server can go away without closing the connection. Nothing would tell us for a quarter of an
+ * hour, and five questions without an answer are the whole pool.
+ */
+function openSocket(): Socket {
+  const socket = new Socket();
+  socket.setTimeout(SILENCE_MS, () => socket.destroy(new Error('the database has gone silent')));
+  return socket;
+}
+
 export function createDatabase<S extends Record<string, unknown>>(options: {
   url: string;
   schema: S;
@@ -28,13 +42,31 @@ export function createDatabase<S extends Record<string, unknown>>(options: {
     application_name: options.name,
     max: options.maxConnections ?? 5,
     connectionTimeoutMillis: 2000,
+    stream: openSocket,
+    // Closed before its silence would look like that of a server that has gone away.
+    idleTimeoutMillis: 4000,
     // Nothing on a request path may run longer than this.
     statement_timeout: 2000,
     idle_in_transaction_session_timeout: 5000,
   });
-  // An idle connection cut by the server must not take the process down.
+  // A connection cut by the server must not take the process down: not an idle one, and not one
+  // in the middle of a transaction, which fails by itself at its next question.
   pool.on('error', (err) => options.logger.error({ err }, 'idle database connection failed'));
-  return { db: drizzle(pool, { schema: options.schema, casing: 'snake_case' }), pool };
+  pool.on('connect', (client) => client.on('error', () => {}));
+
+  const settings = { schema: options.schema, casing: 'snake_case' } as const;
+  const db = drizzle(pool, settings);
+  // Drizzle does not give back a connection that fails at BEGIN. After five of them the pool would
+  // be empty for good, so here it only borrows the connection.
+  db.transaction = async (work, config) => {
+    const client = await pool.connect();
+    try {
+      return await drizzle(client, settings).transaction(work, config);
+    } finally {
+      client.release();
+    }
+  };
+  return { db, pool };
 }
 
 /**
