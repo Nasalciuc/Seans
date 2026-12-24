@@ -292,6 +292,19 @@ describe('gateway', () => {
       expect((await get('/search?q=si')).status).toBe(400);
     });
 
+    it('refuses what Postgres would not take', async () => {
+      catalog.searchFilms = () => ({ films: [] });
+      catalog.getProgramme = () => ({ films: [] });
+      rating.putReview = () => ({ review: undefined });
+      const body = { body: 'O recenzie destul de lungă\0' };
+      const answers = [
+        await get('/search?q=sintel%00'),
+        await get('/programme?from=0000-12-01T00:00:00Z&to=0000-12-02T00:00:00Z'),
+        await send('PUT', `/films/${film.id}/review`, body, bearer()),
+      ];
+      expect(answers.map(({ status }) => status)).toEqual([400, 400, 400]);
+    });
+
     it('answers unknown routes in the same shape', async () => {
       const response = await get('/nothing-here');
       expect(response.status).toBe(404);
