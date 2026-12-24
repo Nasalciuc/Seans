@@ -7,6 +7,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/compose*.yaml",
         "$TURBO_ROOT$/infra/docker/Dockerfile",
+        "$TURBO_ROOT$/infra/traefik/routes.yaml",
         "$TURBO_ROOT$/tools/secrets.mjs"
       ]
     }

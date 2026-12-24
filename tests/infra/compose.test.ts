@@ -167,8 +167,10 @@ describe('the edge', () => {
   it('sends the site no cookies: the refresh token would be among them', () => {
     const routes = readFileSync(new URL('infra/traefik/routes.yaml', root), 'utf8');
     const [, site] = /^ {4}web:\n((?: {6}.*\n)+)/m.exec(routes) ?? [];
-    expect(site).toMatch(/middlewares: \[.*\bwithout-cookies\b/);
-    expect(routes).toMatch(/^ {4}without-cookies:\n.*\bCookie: ""/m);
+    expect(site).toContain('      middlewares: [without-cookies, compress]\n');
+    expect(routes).toContain(
+      '    without-cookies:\n      headers: { customRequestHeaders: { Cookie: "" } }\n',
+    );
   });
 });
 
