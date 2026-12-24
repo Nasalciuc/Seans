@@ -9,7 +9,7 @@ export default function PageError({ retry }: { retry: () => void }) {
   const { t } = useI18n();
   return (
     <div className="py-16">
-      <Empty title={t.errors.pageTitle} text={t.errors.pageText}>
+      <Empty wholePage title={t.errors.pageTitle} text={t.errors.pageText}>
         <button type="button" onClick={() => retry()} className={button('primary')}>
           {t.errors.retry}
         </button>
