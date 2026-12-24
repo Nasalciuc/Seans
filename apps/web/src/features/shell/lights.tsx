@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { useI18n } from '@/shared/ui/i18n';
 import { LampIcon } from '@/shared/ui/icons';
 
@@ -11,6 +11,12 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 const isDark = () => document.documentElement.dataset.theme === 'sala';
+function show(dark: boolean): void {
+  const { dataset } = document.documentElement;
+  if (dark) dataset.theme = 'sala';
+  else delete dataset.theme;
+  for (const listener of listeners) listener();
+}
 /** A little longer than the change of colours in `globals.css`. */
 const DIMMING_MS = 1000;
 let dimming: ReturnType<typeof setTimeout> | undefined;
@@ -20,19 +26,26 @@ export function Lights() {
   const { t } = useI18n();
   const dark = useSyncExternalStore(subscribe, isDark, () => false);
 
+  // The page for a wrong address is made by the browser alone, which then skips the script.
+  useLayoutEffect(() => {
+    try {
+      if (localStorage.getItem(KEY) === 'sala') show(true);
+    } catch {
+      // Storage can be switched off. The page is light then.
+    }
+  }, []);
+
   const toggle = () => {
     const root = document.documentElement;
     root.dataset.dimming = '';
     clearTimeout(dimming);
     dimming = setTimeout(() => delete root.dataset.dimming, DIMMING_MS);
-    if (dark) delete root.dataset.theme;
-    else root.dataset.theme = 'sala';
+    show(!dark);
     try {
       localStorage.setItem(KEY, dark ? 'foaier' : 'sala');
     } catch {
       // The choice lasts until the page is closed.
     }
-    for (const listener of listeners) listener();
   };
 
   const label = dark ? t.header.lightsOn : t.header.lightsOff;
