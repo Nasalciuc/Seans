@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { personalApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
-import { forgetSession, logOut } from '@/shared/api/session';
+import { forgetSession, getAccount, logOut, type Account as Mark } from '@/shared/api/session';
 import type { Me, SessionList } from '@/shared/api/types';
 import { deviceName } from '@/shared/lib/device';
 import { loginLink } from '@/shared/lib/login-link';
@@ -62,26 +62,30 @@ export function Account() {
   );
 }
 
-/** Once the session is over: nothing personal stays in memory, and the account page is left. */
+/**
+ * Once a session is over: nothing of that person stays in memory, and the account page is left.
+ * Unless somebody else has logged in meanwhile, in another tab. Then the page is theirs.
+ */
 function useLeave() {
   const { locale } = useI18n();
   const router = useRouter();
   const queries = useQueryClient();
-  return () => {
-    queries.removeQueries({ queryKey: ['mine'] });
-    router.push(`/${locale}`);
+  return (account: Mark) => {
+    queries.removeQueries({ queryKey: mine(account) });
+    if (getAccount() === null) router.push(`/${locale}`);
   };
 }
 
 function LogOut() {
   const { t } = useI18n();
   const account = useAccount();
-  const out = useMutation({ mutationFn: () => logOut(account), onSuccess: useLeave() });
+  const leave = useLeave();
+  const out = useMutation({ mutationFn: logOut, onSuccess: (_, account) => leave(account) });
   return (
     <>
       <button
         type="button"
-        onClick={() => out.mutate()}
+        onClick={() => out.mutate(account)}
         disabled={out.isPending}
         className={button('quiet')}
       >
@@ -175,13 +179,12 @@ function Devices() {
     },
   });
   const closeAll = useMutation({
-    mutationFn: async () => {
-      await unwrap(api.DELETE('/api/v1/me/sessions'));
-      // All of them are closed by now, this one too. Only the cookies are left. Not in `onSuccess`:
-      // by then the page can be somebody else's, and so would be the account.
+    mutationFn: async (account: Mark) => {
+      await unwrap(personalApi(account).DELETE('/api/v1/me/sessions'));
+      // All of them are closed by now, this one too. Only the cookies are left.
       await logOut(account).catch(() => forgetSession(account));
     },
-    onSuccess: leave,
+    onSuccess: (_, account) => leave(account),
   });
   const isClosing = close.isPending || closeAll.isPending;
   if (sessions.isPending) return null;
@@ -228,7 +231,7 @@ function Devices() {
           type="button"
           onClick={() => {
             close.reset();
-            closeAll.mutate();
+            closeAll.mutate(account);
           }}
           disabled={isClosing}
           className={button('quiet', 'mt-2')}

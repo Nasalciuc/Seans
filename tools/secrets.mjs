@@ -6,6 +6,7 @@ import {
   chmodSync,
   existsSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -40,7 +41,9 @@ function secret(name, make) {
   }
   // Containers run as another user and must be able to read it; the folder is closed. Said each
   // time, because a strict umask takes it back, here and in files that were put here by hand.
-  chmodSync(pathOf(name), 0o644);
+  if (!lstatSync(pathOf(name)).isSymbolicLink()) return chmodSync(pathOf(name), 0o644);
+  // What is behind a link stands in another folder, which others may be able to open.
+  console.warn(`${name} is a link. The containers can read that file only if everyone can.`);
 }
 
 /** The same secret in two files. The second is made from the first, now or in a later run. */

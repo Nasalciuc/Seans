@@ -278,19 +278,21 @@ export class FilmsRepository {
     });
   }
 
-  /** Only a newer rating replaces the one we have. */
+  /** Only a newer rating replaces the one we have. Returns the slug if it did. */
   async saveRating(rating: {
     filmId: string;
     votes: number;
     average: number;
     weighted: number;
     version: number;
-  }): Promise<void> {
+  }): Promise<string | undefined> {
     const { filmId, votes, average, weighted, version } = rating;
-    await this.db
+    const [film] = await this.db
       .update(films)
       .set({ votes, ratingAverage: average, ratingWeighted: weighted, ratingVersion: version })
-      .where(and(eq(films.id, filmId), lt(films.ratingVersion, version)));
+      .where(and(eq(films.id, filmId), lt(films.ratingVersion, version)))
+      .returning({ slug: films.slug });
+    return film?.slug;
   }
 
   private cards(locale: Locale) {
