@@ -169,8 +169,9 @@ describe('auth', () => {
           auth.verifyOtp({ challengeId, code: wrong, userAgent: '' }),
         ),
       );
-      const reasons = guesses.map((g) => (g.status === 'rejected' ? g.reason.reason : 'accepted'));
-      expect(reasons.filter((r) => r === 'otp_wrong')).toHaveLength(4);
+      const answers = guesses.map((g) => (g.status === 'rejected' ? g.reason.reason : 'accepted'));
+      const burned = Array<string>(16).fill('otp_expired');
+      expect(answers.toSorted()).toEqual([...burned, ...Array<string>(4).fill('otp_wrong')]);
       await expect(auth.verifyOtp({ challengeId, code, userAgent: '' })).rejects.toMatchObject({
         reason: 'otp_expired',
       });
@@ -192,7 +193,7 @@ describe('auth', () => {
       const ask = () => auth.sendOtp({ email, locale: 'ro', ip: stranger });
       const aMinutePasses = () => redis.del(`rl:otp_resend:${stranger}|${email}`);
       for (let i = 0; i < 5; i++) {
-        await ask();
+        await requestCode(email, stranger);
         await expect(ask()).rejects.toMatchObject({ reason: 'otp_wait' });
         await aMinutePasses();
       }
