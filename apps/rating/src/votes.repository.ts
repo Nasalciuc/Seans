@@ -19,6 +19,12 @@ const VOTES_PER_VALUE = sql.join(
   sql`, `,
 );
 
+/**
+ * For `RETURNING`: when a change counts, and not before it was really made. `now()` is only the
+ * beginning of the statement, and it may have waited since then for the vote it replaces.
+ */
+const COUNTS_AT = sql`greatest(counts_at, clock_timestamp()) AS counts_at`;
+
 export type Stats = typeof filmStats.$inferSelect;
 
 @Injectable()
@@ -43,7 +49,7 @@ export class VotesRepository {
           value = excluded.value,
           counts_at = greatest(mine.counts_at, excluded.counts_at),
           updated_at = now()
-        RETURNING old.value AS before, new.value AS after, new.counts_at
+        RETURNING old.value AS before, new.value AS after, ${COUNTS_AT}
       ), changed AS (
         INSERT INTO ${voteDeltas} (film_id, value, delta, counts_at)
         SELECT ${filmId}, d.value, d.delta, counts_at
@@ -58,7 +64,7 @@ export class VotesRepository {
     await this.db.execute(sql`
       WITH gone AS (
         DELETE FROM ${votes} WHERE account_id = ${accountId} AND film_id = ${filmId}
-        RETURNING value, greatest(counts_at, now()) AS counts_at
+        RETURNING value, ${COUNTS_AT}
       )
       INSERT INTO ${voteDeltas} (film_id, value, delta, counts_at)
       SELECT ${filmId}, value, -1, counts_at FROM gone`);
