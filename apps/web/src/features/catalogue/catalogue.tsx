@@ -28,7 +28,7 @@ export async function Catalogue({
       <GenrePills genres={genres} current={genre ?? null} locale={locale} t={t} />
       {/* The address is only known in the browser. Until then, and without scripts, the list. */}
       <Suspense fallback={<TicketGrid films={first.films} locale={locale} />}>
-        <Browser {...(genre && { genre })} first={first} />
+        <Browser {...(genre && { genre })} first={first} madeAt={Date.now()} />
       </Suspense>
     </div>
   );

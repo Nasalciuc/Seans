@@ -17,7 +17,7 @@ type Ratings = Pick<FilmDetails, 'rating' | 'histogram'>;
 
 const VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-export function RatingPanel({ film }: { film: FilmDetails }) {
+export function RatingPanel({ film, madeAt }: { film: FilmDetails; madeAt: number }) {
   const { id, slug } = film;
   const { locale, t } = useI18n();
   const ratings = useQuery({
@@ -28,6 +28,7 @@ export function RatingPanel({ film }: { film: FilmDetails }) {
       return { rating: fresh.rating, histogram: fresh.histogram };
     },
     initialData: { rating: film.rating, histogram: film.histogram },
+    initialDataUpdatedAt: madeAt,
   });
   const { rating, histogram } = ratings.data;
   const { vote, cast, message } = useVote(id);

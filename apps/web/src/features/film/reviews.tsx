@@ -23,7 +23,15 @@ const LONGEST = 4000;
 const reviewsKey = (filmId: string) => ['reviews', filmId];
 
 /** `first` is null if the page was made without them, because the service did not answer. */
-export function Reviews({ filmId, first }: { filmId: string; first: ReviewPage | null }) {
+export function Reviews({
+  filmId,
+  first,
+  madeAt,
+}: {
+  filmId: string;
+  first: ReviewPage | null;
+  madeAt: number;
+}) {
   const { t } = useI18n();
   const account = useAccount();
   const reviews = useInfiniteQuery({
@@ -36,9 +44,12 @@ export function Reviews({ filmId, first }: { filmId: string; first: ReviewPage |
       ),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
-    ...(first && { initialData: { pages: [first], pageParams: [''] } }),
-    // Whoever comes back to the film gets the latest ones, but the list does not move under the
-    // eyes of a reader.
+    ...(first && {
+      initialData: { pages: [first], pageParams: [''] },
+      initialDataUpdatedAt: madeAt,
+    }),
+    // Old ones are read again when the film is opened. Later, the list would move under the eyes
+    // of a reader.
     refetchOnWindowFocus: false,
   });
   const list = reviews.data?.pages.flatMap((page) => page.reviews);

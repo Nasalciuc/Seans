@@ -21,7 +21,15 @@ const known = <T extends object>(options: T, value: string | null): keyof T | un
  * The filters live in the address, so a filtered list can be sent to a friend. The page comes
  * from the server with the unfiltered list; any filter asks the public API for another one.
  */
-export function Browser({ genre, first }: { genre?: string; first: FilmPage }) {
+export function Browser({
+  genre,
+  first,
+  madeAt,
+}: {
+  genre?: string;
+  first: FilmPage;
+  madeAt: number;
+}) {
   const { locale, t } = useI18n();
   const router = useRouter();
   const path = usePathname();
@@ -50,7 +58,10 @@ export function Browser({ genre, first }: { genre?: string; first: FilmPage }) {
       ),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
-    ...(!filtered && { initialData: { pages: [first], pageParams: [''] } }),
+    ...(!filtered && {
+      initialData: { pages: [first], pageParams: [''] },
+      initialDataUpdatedAt: madeAt,
+    }),
     placeholderData: (previous) => previous,
   });
 
