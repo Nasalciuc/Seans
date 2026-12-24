@@ -37,7 +37,9 @@ export function Reviews({ filmId, first }: { filmId: string; first: ReviewPage |
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
     ...(first && { initialData: { pages: [first], pageParams: [''] } }),
-    staleTime: Number.POSITIVE_INFINITY,
+    // Whoever comes back to the film gets the latest ones, but the list does not move under the
+    // eyes of a reader.
+    refetchOnWindowFocus: false,
   });
   const list = reviews.data?.pages.flatMap((page) => page.reviews);
 

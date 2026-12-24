@@ -8,7 +8,7 @@ import { publicApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import type { Film } from '@/shared/api/types';
 import { fill, formatRating, genreInText, plural } from '@/shared/lib/text';
-import { field } from '@/shared/ui/button';
+import { button, field } from '@/shared/ui/button';
 import { Empty } from '@/shared/ui/empty';
 import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
@@ -82,7 +82,13 @@ export function Search() {
           {films ? plural(locale, films.length, t.search.results) : t.search.hint}
         </p>
       </form>
-      {search.isError && <Empty alert title={errorText(search.error, t, locale)} />}
+      {search.isError && (
+        <Empty alert title={errorText(search.error, t, locale)}>
+          <button type="button" onClick={() => search.refetch()} className={button('plain')}>
+            {t.errors.retry}
+          </button>
+        </Empty>
+      )}
       {films?.length === 0 && !search.isFetching && (
         <Empty title={fill(t.search.empty, { query })} text={t.search.emptyText} />
       )}
