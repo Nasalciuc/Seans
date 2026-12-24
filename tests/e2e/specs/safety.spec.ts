@@ -50,6 +50,15 @@ test('another site cannot use someone’s session', async ({ page, request }) =>
   }
 });
 
+test('nobody but auth sees the refresh cookie', async ({ request }) => {
+  // A browser sends it to everything under its path, with every method.
+  for (const path of ['/auth/refresh', '/auth/refresh/ro']) {
+    const response = await request.get(path);
+    // The site would answer with a page.
+    expect(await response.json(), path).toEqual({ error: { code: 'route_not_found' } });
+  }
+});
+
 test('what is internal stays inside', async ({ request }) => {
   for (const path of ['/metrics', '/ready', '/api/metrics', '/auth/otp']) {
     const answer = await request.get(path);

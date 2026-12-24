@@ -4,9 +4,11 @@ http:
       rule: PathPrefix(`/api/`)
       service: gateway
       middlewares: [per-address, small-bodies, compress]
-    # Straight to auth: when everyone comes back at once, the gateway is not in the way.
+    # Straight to auth: when everyone comes back at once, the gateway is not in the way. All of
+    # it, whatever the method: a browser sends the refresh cookie along, and the site, which
+    # takes everything else, must not see it.
     refresh:
-      rule: Path(`/auth/refresh`) && (Method(`POST`) || Method(`DELETE`))
+      rule: PathPrefix(`/auth/refresh`)
       service: auth
       middlewares: [per-address, small-bodies]
     web:
