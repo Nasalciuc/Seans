@@ -154,10 +154,12 @@ PORT=127.0.0.1:8080 SITE_URL=https://… MAIL_FROM='Seans <…>' ADMIN_EMAILS=�
 `MAIL_FROM` is an address from which your provider lets you send, or no login code will arrive.
 
 The site itself speaks only HTTP. It expects a proxy in front of it, to handle HTTPS and to send the
-visitor's address in `X-Real-IP`. With this `PORT`, only a proxy on the same machine reaches it; for
-one on another machine, write an address that nobody else can reach. Without it, the port is open to
-everyone, and logins could go around HTTPS. And if Traefik does not know the proxy when it starts,
-every visitor seems to come from the same place and shares the same limits.
+visitor's address in `X-Real-IP`. With this `PORT`, only a proxy on the same machine reaches it. For
+one on another machine, write a private address and let nobody but the proxy in. That takes
+[rules made for Docker](https://docs.docker.com/engine/network/packet-filtering-firewalls/), because
+it goes around `ufw`. Without a `PORT`, the site is open to everyone, and logins could go around
+HTTPS. And if Traefik does not know the proxy when it starts, every visitor seems to come from the
+same place and shares the same limits.
 
 ## What is not here yet
 
