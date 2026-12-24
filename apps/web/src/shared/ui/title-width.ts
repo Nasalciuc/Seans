@@ -21,3 +21,9 @@ const widthOf = (word: string) =>
 
 /** The width of the longest word: a title breaks at its ordinary spaces, never inside a word. */
 export const widestWord = (title: string): number => Math.max(...title.split(' ').map(widthOf));
+
+/**
+ * The size, in hundredths of the width, at which the longest word of a heading fits. Its small
+ * letters take at most 0.87 of what capitals would, with the narrow spacing of our headings.
+ */
+export const fittingSize = (title: string): number => 100 / (0.87 * widestWord(title));

@@ -6,7 +6,7 @@ export function Credits({ film, locale, t }: { film: FilmDetails; locale: Locale
   const directors = film.credits.filter((credit) => credit.role === 'director');
   const cast = film.credits.filter((credit) => credit.role === 'actor');
   return (
-    <dl className="grid gap-x-10 gap-y-5 sm:grid-cols-[auto_1fr]">
+    <dl className="grid grid-cols-1 gap-x-10 gap-y-5 sm:grid-cols-[minmax(0,auto)_minmax(0,1fr)]">
       {directors.length > 0 && (
         <div>
           <dt className="text-sm text-muted">

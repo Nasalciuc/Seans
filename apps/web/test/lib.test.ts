@@ -5,7 +5,7 @@ import { backoff } from '../src/shared/lib/backoff';
 import { deviceName } from '../src/shared/lib/device';
 import { fill, formatDuration, formatRating, plural } from '../src/shared/lib/text';
 import { addDays, dayOf, formatTime, startOfDay } from '../src/shared/lib/time';
-import { widestWord } from '../src/shared/ui/title-width';
+import { fittingSize, widestWord } from '../src/shared/ui/title-width';
 
 describe('plurals', () => {
   const { votes } = messagesFor('ro').client;
@@ -89,6 +89,12 @@ describe('the width of a title', () => {
     expect(widestWord('Trei ierni')).toBe(widestWord('ierni')));
   it('counts words that must stay together as one', () =>
     expect(widestWord('Любовь\u00a0и\u00a0голуби')).toBeGreaterThan(2 * widestWord('Любовь')));
+  it('makes a heading smaller only when its longest word asks for it', () => {
+    // In a column of 320 pixels, where a title has 32 by itself.
+    const size = (title: string) => (fittingSize(title) * 320) / 100;
+    expect(size('Zece minute până la Marte')).toBeGreaterThan(32);
+    expect(size('Противостояние')).toBeLessThan(32);
+  });
 });
 
 describe('backoff', () => {

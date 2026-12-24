@@ -133,6 +133,8 @@ html[data-dimming] * {
     min-height: 100dvh;
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
+    /* Titles and names come from elsewhere, and some words there are longer than their place. */
+    overflow-wrap: break-word;
   }
   :focus-visible {
     outline: 3px solid var(--accent);

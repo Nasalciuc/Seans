@@ -32,7 +32,10 @@ export function Week({
           const shown = films.filter((film) => film.releaseAt && dayOf(film.releaseAt) === day);
           const isToday = day === today;
           return (
-            <li key={day} className="grid w-40 shrink-0 snap-start content-start gap-2.5 xl:w-auto">
+            <li
+              key={day}
+              className="grid w-40 shrink-0 snap-start grid-cols-1 content-start gap-2.5 xl:w-auto"
+            >
               <h3
                 className={clsx(
                   'flex items-baseline gap-2 border-b-2 pb-2',
@@ -58,7 +61,7 @@ export function Week({
                   href={`/${locale}/film/${film.slug}`}
                   prefetch={false}
                   className={clsx(
-                    'grid gap-1 rounded-ticket px-3.5 py-3 transition-transform duration-150 hover:-translate-y-0.5',
+                    'grid grid-cols-1 gap-1 rounded-ticket px-3.5 py-3 transition-transform duration-150 hover:-translate-y-0.5',
                     isToday ? 'bg-accent text-on-accent' : 'bg-surface',
                   )}
                 >
