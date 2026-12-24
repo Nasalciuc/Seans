@@ -78,6 +78,21 @@ for (const path of PAGES) {
   });
 }
 
+test('a title with a word longer than the screen does not make the page wider', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/search?*', async (route) => {
+    const { films } = await (await route.fetch()).json();
+    const title = 'Contrarevoluționar'.repeat(4);
+    await route.fulfill({ json: { films: films.map((film: object) => ({ ...film, title })) } });
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/ro/cauta?q=casa');
+  await expect(page.getByRole('main').getByRole('listitem').first()).toContainText('Contrarev');
+  expect(await overflow(page)).toBe(0);
+  expect(await collisions(page)).toEqual([]);
+});
+
 test('there is room for the code too, on the narrowest phone', async ({ page }) => {
   await page.route('**/api/v1/auth/otp', (route) =>
     route.fulfill({ json: { challengeId: crypto.randomUUID(), resendAfterSeconds: 60 } }),
