@@ -209,8 +209,12 @@ describe('rating', () => {
       const [filmId, accountId] = [crypto.randomUUID(), bornAt(grownUp - HOUR_MS)];
       // Another vote of the same person is being saved. This one has to wait for it, and the
       // account comes of age in the meantime.
+      let answered: Promise<unknown> | undefined;
       await sql.query('BEGIN');
-      onTestFinished(async () => void (await sql.query('ROLLBACK')));
+      onTestFinished(async () => {
+        await sql.query('ROLLBACK');
+        await answered;
+      });
       await sql.query('INSERT INTO votes (account_id, film_id, value) VALUES ($1, $2, 4)', [
         accountId,
         filmId,
@@ -220,11 +224,7 @@ describe('rating', () => {
         [filmId],
       );
       const answer = rating.putVote({ filmId, value: 8 }, person(accountId));
-      const isOver = answer.then(
-        () => {},
-        () => {},
-      );
-      onTestFinished(() => isOver);
+      answered = answer.catch(() => {});
       await eventually(async () => {
         const { rowCount } = await sql.query(`SELECT FROM pg_locks
           WHERE NOT granted AND transactionid = pg_current_xact_id()::xid`);
