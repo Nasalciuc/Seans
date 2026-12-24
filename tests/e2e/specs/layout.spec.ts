@@ -75,5 +75,5 @@ test('an address that leads nowhere gets a page that everyone can use', async ({
   const title = page.getByRole('heading', { level: 1 });
   await expect(title).toHaveText('Filmul ăsta nu e în program');
   await expectNoBarriers(page);
-  await expectProblem(problems, /404/);
+  await expectProblem(problems, /status of 404 .*\/ro\/film\/nu-exista$/);
 });
