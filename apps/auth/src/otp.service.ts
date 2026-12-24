@@ -14,12 +14,13 @@ const MAX_ATTEMPTS = 5;
 
 /**
  * The order matters: whoever types the email of somebody else stops at the limits of their own
- * address. However patient they are, half of the codes of that person are left.
+ * address. However patient they are, half of the codes of that person are left. And the limits
+ * for an hour come last, so a refusal of the others costs nothing there.
  */
 const PER_IP: Limit = { name: 'otp_ip', max: 30, windowSeconds: 600 };
 const RESEND: Limit = { name: 'otp_resend', max: 1, windowSeconds: RESEND_AFTER_SECONDS };
-const PER_IP_AND_EMAIL: Limit = { name: 'otp_ip_email', max: 5, windowSeconds: 3600 };
 const ALL: Limit = { name: 'otp_all', max: 600, windowSeconds: 60 };
+const PER_IP_AND_EMAIL: Limit = { name: 'otp_ip_email', max: 5, windowSeconds: 3600 };
 const PER_EMAIL: Limit = { name: 'otp_email', max: 10, windowSeconds: 3600 };
 
 /** Compare, count the attempt and burn the code in one step, or two guesses could race. */
@@ -54,8 +55,8 @@ export class OtpService {
     const { email, locale, ip } = request;
     await this.enforce(PER_IP, ip, 'otp_too_many');
     await this.enforce(RESEND, `${ip}|${email}`, 'otp_wait');
-    await this.enforce(PER_IP_AND_EMAIL, `${ip}|${email}`, 'otp_too_many');
     await this.enforce(ALL, 'all', 'otp_busy');
+    await this.enforce(PER_IP_AND_EMAIL, `${ip}|${email}`, 'otp_too_many');
     await this.enforce(PER_EMAIL, email, 'otp_too_many');
 
     const challengeId = randomBytes(18).toString('base64url');
