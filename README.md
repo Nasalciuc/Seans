@@ -99,7 +99,7 @@ down. The reasons for this and for five other choices are in [docs/adr](docs/adr
 
 | Stopped       | What people notice                                                              |
 | ------------- | ------------------------------------------------------------------------------- |
-| `redis-cache` | Lists and films take up to 0.2 seconds longer. The database answers instead.    |
+| `redis-cache` | Lists and films come a little later. The database answers instead.              |
 | `redis-state` | Nobody can log in. Those who are already in can vote and write.                 |
 | `rabbitmq`    | The same, and the averages in lists stay as they were until it is back.         |
 | `auth`        | Nobody can log in. Once an access token has expired, votes wait in the browser. |
@@ -115,7 +115,7 @@ pnpm test                 # logic, and the rules about Docker Compose
 pnpm infra                # databases, queue and mailbox; the demo may run next to them
 pnpm test:integration     # against those
 
-pnpm --filter @seans/e2e exec playwright install chromium    # once
+pnpm --filter @seans/e2e exec playwright install chromium    # once; on Linux add --with-deps
 pnpm start && pnpm e2e    # in that browser, against the whole system
 ```
 
@@ -143,8 +143,9 @@ Real films, in the demo that `pnpm start` runs: put a free token from
 [TMDB](https://www.themoviedb.org/settings/api) in `.secrets/tmdb_token`, then
 `docker compose restart catalog && docker compose run --rm tmdb 500`.
 
-On a server: `node tools/secrets.mjs`, the address of your mail provider in `.secrets/smtp_url`,
-that of the proxy in front of the site in `infra/traefik/traefik.yaml`, then:
+On a server, run `node tools/secrets.mjs`. Write the address of your mail provider over the one in
+`.secrets/smtp_url`, and that of the proxy in front of the site in `infra/traefik/traefik.yaml`.
+Then:
 
 ```bash
 PORT=127.0.0.1:8080 SITE_URL=https://… MAIL_FROM='Seans <…>' ADMIN_EMAILS=… \
