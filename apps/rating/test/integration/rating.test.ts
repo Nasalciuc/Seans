@@ -240,7 +240,8 @@ describe('rating', () => {
       const filmId = crypto.randomUUID();
       const born = Date.now() - HOUR_MS + 3000;
       const newcomer = person(bornAt(born));
-      await rating.putVote({ filmId, value: 3 }, newcomer);
+      const first = await rating.putVote({ filmId, value: 3 }, newcomer);
+      expect(first.countsAt, 'saved too late to wait for anything').toBeDefined();
       await rating.putVote({ filmId, value: 9 }, newcomer);
       expect((await rating.getMyFilmState({ filmId }, newcomer)).vote).toBe(9);
       await app.get(VotesRepository).addUp();
