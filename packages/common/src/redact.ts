@@ -17,6 +17,8 @@ const EMAIL = /[^\s<>"'(]{1,64}@[^\s<>"')]+/g;
 
 /** A copy that may go into a log. An object it has already met is not copied again. */
 export function redact(value: unknown, met = new WeakSet<object>()): unknown {
+  // Never written anyway, except for `toJSON`: that one would be called later, and bring its own.
+  if (typeof value === 'function') return undefined;
   if (typeof value !== 'object' || value === null || value instanceof Date) return value;
   if (met.has(value)) return '[repeated]';
   met.add(value);

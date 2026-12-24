@@ -3,11 +3,17 @@ import { type DestinationStream, type LogFn, pino, stdTimeFunctions } from 'pino
 import { currentContext } from './context.js';
 import { redact } from './redact.js';
 
+interface Log {
+  (entry: object, message?: string): void;
+  (message: string): void;
+}
+
 /**
- * Entries and nothing else. Pino can also make child loggers, but what those repeat in every
- * entry would not go through `redact`. The request id comes from the context anyway.
+ * Entries and nothing else. Pino can also make child loggers and fill in the gaps of a message,
+ * but what those repeat or fill in would not go through `redact`. The request id comes from the
+ * context anyway.
  */
-export type Logger = Record<'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal', LogFn>;
+export type Logger = Record<'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal', Log>;
 
 export interface LoggerOptions {
   service: string;
@@ -33,9 +39,8 @@ export function createLogger(
     hooks: {
       // An entry without words of its own would borrow those of the error, as they are.
       logMethod(this: pino.Logger, args: Parameters<LogFn>, write: LogFn) {
-        const [entry, message = '', ...values] = args as [unknown, ...unknown[]];
-        const hasEntry = typeof entry === 'object';
-        write.apply(this, (hasEntry ? [entry, message, ...values] : args) as Parameters<LogFn>);
+        const [entry, message = ''] = args;
+        write.apply(this, typeof entry === 'object' ? [entry, message] : args);
       },
     },
     mixin: () => ({ ...currentContext() }),
