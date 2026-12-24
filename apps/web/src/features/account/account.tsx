@@ -41,7 +41,8 @@ export function Account() {
   }
   if (account === undefined) return <div className="min-h-96" aria-busy="true" />;
 
-  // Each part asks for its own, so that one can always leave, whatever does not answer.
+  // Each part asks for its own, so that one can always leave, whatever does not answer. And each
+  // begins again when somebody else logs in: what went wrong for one person is not for the next.
   return (
     <div className="grid max-w-2xl gap-12">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -51,13 +52,13 @@ export function Account() {
         <Link href={`/${locale}/lista`} className={button('quiet')}>
           {t.header.list}
         </Link>
-        <LogOut />
+        <LogOut key={account} />
       </div>
       {me.data && <Name key={me.data.id} me={me.data} />}
       {!me.data && <NoAnswer to={me} />}
       {/* As tall as the form, so that nothing moves when it comes. */}
       {me.isPending && <div className="min-h-52.5 sm:min-h-37.5" aria-busy="true" />}
-      <Devices />
+      <Devices key={account} />
     </div>
   );
 }
