@@ -48,12 +48,23 @@ test('films can be found by genre, order and kind, and the address remembers', a
   await expect(page.getByRole('status')).toContainText('Niciun film');
 });
 
-test('the list goes on when asked', async ({ page }) => {
+test('the list goes on when asked, with every film only once', async ({ page }) => {
   await page.goto('/ro/filme');
   const tickets = page.getByRole('main').locator('a[href^="/ro/film/"]');
   await expect(tickets).toHaveCount(24);
+
+  // The last one has lost a few points since, so the next page begins with it.
+  const path = await tickets.last().getAttribute('href');
+  const last = await page.request.get(`/api/v1/films/${path?.split('/').at(-1)}?locale=ro`);
+  await page.route('**/api/v1/films?*', async (route) => {
+    const response = await route.fetch();
+    const next = (await response.json()) as { films: unknown[] };
+    next.films.unshift(await last.json());
+    await route.fulfill({ response, json: next });
+  });
   await page.getByRole('button', { name: 'Arată mai multe' }).click();
   await expect.poll(() => tickets.count()).toBeGreaterThan(24);
+  await expect(page.getByRole('main').locator(`a[href="${path}"]`)).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Arată mai multe' })).toHaveCount(0);
 });
 
