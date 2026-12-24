@@ -70,7 +70,8 @@ export class OtpService {
         .hset(keyOf(challengeId), { mac: this.mac(challengeId, code), email, attempts: 0 })
         .expire(keyOf(challengeId), CODE_TTL_SECONDS)
         .exec();
-      // Not through the outbox: a lost code costs one more click, a late one is worthless.
+      // Not through the outbox: a lost code costs a minute and one more click, and a late one is
+      // worthless. The minute stays also when this fails, because the code may still have left.
       await this.bus.publish('auth.otp.requested', { email, code, locale, expiresAt });
     } catch (error) {
       this.logger.error({ err: error }, 'could not send a code');
