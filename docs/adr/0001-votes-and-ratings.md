@@ -22,5 +22,5 @@ change nothing in it. A script that waits gets through: this slows it down and n
 the default of `NEW_ACCOUNT_DELAY_SECONDS`, and the demo has none.
 
 **How we know.** `apps/rating/test/integration`: 10,000 votes, a hundred at a time, with double
-clicks and changed minds, while three loops add up side by side, each on a connection of its own,
-as three instances would. The histogram comes out exactly as recounted from `votes`.
+clicks and changed minds, while three loops add up side by side, as three instances would. The
+histogram comes out exactly as recounted from `votes`.
