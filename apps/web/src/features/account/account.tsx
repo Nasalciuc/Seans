@@ -187,7 +187,8 @@ function Devices() {
     onSuccess: (_, account) => leave(account),
   });
   const isClosing = close.isPending || closeAll.isPending;
-  if (sessions.isPending) return null;
+  // As tall as the list with this device alone.
+  if (sessions.isPending) return <div className="min-h-28.5" aria-busy="true" />;
   if (!sessions.data) return <NoAnswer to={sessions} />;
   return (
     <section aria-labelledby="dispozitive">
