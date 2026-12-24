@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { useState } from 'react';
+import { type KeyboardEvent, useState } from 'react';
 import { publicApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import type { FilmDetails } from '@/shared/api/types';
@@ -54,6 +54,21 @@ export function RatingPanel({ film, madeAt }: { film: FilmDetails; madeAt: numbe
   );
 }
 
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/**
+ * By themselves, the arrows would choose every seat on their way, and the first one would already
+ * lead to the login. Here they only move, and the space bar chooses.
+ */
+function moveOnly(event: KeyboardEvent<HTMLInputElement>): void {
+  const step = STEPS[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const seat = event.currentTarget;
+  const seats = [...document.getElementsByName(seat.name)];
+  seats.at((seats.indexOf(seat) + step) % seats.length)?.focus();
+}
+
 /** Ten numbered seats in a row. A second press on the same number takes the vote back. */
 function Scale({ vote, onVote }: { vote: Vote; onVote: (vote: Vote) => void }) {
   const { t } = useI18n();
@@ -85,6 +100,7 @@ function Scale({ vote, onVote }: { vote: Vote; onVote: (vote: Vote) => void }) {
               value={value}
               checked={value === vote}
               aria-label={`${value}, ${t.rating.words[value - 1]}`}
+              onKeyDown={moveOnly}
               onChange={() => onVote(value)}
               onClick={() => value === vote && onVote(null)}
               className="absolute inset-0 cursor-pointer opacity-0"
@@ -123,8 +139,11 @@ function Histogram({ counts, mine }: { counts: number[]; mine: Vote }) {
             <span
               style={{ height: `${(count / highest) * 72 + 2}px` }}
               className={clsx(
-                'w-full rounded-t-sm transition-[height] duration-500 forced-color-adjust-none',
-                value === mine ? 'bg-accent' : 'bg-ink/80',
+                'w-full rounded-t-sm transition-[height] duration-500',
+                // High contrast leaves no background but those in the colours of the system.
+                value === mine
+                  ? 'bg-accent forced-colors:bg-[Highlight]'
+                  : 'bg-ink/80 forced-colors:bg-[CanvasText]',
               )}
             />
             <span aria-hidden="true" className="text-xs text-muted tabular-nums">

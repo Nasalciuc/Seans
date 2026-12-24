@@ -20,7 +20,7 @@ import {
 import { errorText } from '@/shared/ui/error-text';
 import { useI18n } from '@/shared/ui/i18n';
 
-/** With the arrow keys the choice passes over other values on its way. Only the last one counts. */
+/** Whoever corrects a wrong press at once sends one vote, not two. */
 const SETTLE_MS = 500;
 
 /** My vote for a film: what it is now, how to change it and what to say about it. */
