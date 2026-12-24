@@ -29,8 +29,9 @@ if you delete `.secrets` or clone the repository again: the databases remember t
 
 ### Five minutes with it
 
-1. Open a film and rate it before logging in. The vote waits, you log in with the code from the
-   mailbox, and the vote leaves by itself. Within a few seconds it is counted with the others.
+1. Open a film that is already out, such as Sintel, and rate it before logging in. The vote waits,
+   you log in with the code from the mailbox, and the vote leaves by itself. Within a few seconds it
+   is counted with the others.
 2. Open the browser's tools, go offline and rate another film. Come back online.
 3. Search for `ceasornicrul`, without diacritics and with a typo, or for `последний трамвай`.
 4. Press the lamp. Switch to Russian.
