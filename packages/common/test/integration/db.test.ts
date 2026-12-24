@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { type AddressInfo, createConnection, createServer, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { sql } from 'drizzle-orm';
+import { Client } from 'pg';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createDatabase } from '../../src/db.js';
 import { testLogger, testUrls } from '../../src/testing.js';
@@ -21,7 +22,7 @@ const open = (url: string) => {
 
 /** Stands between us and the server. The connections it has at that moment can go silent. */
 async function startWire(address: string) {
-  const { hostname, port } = new URL(address);
+  const { host, port } = new Client(address);
   const connected = new Set<object>();
   const silent = new Set<object>();
   const server = createServer((near) => {
@@ -31,7 +32,7 @@ async function startWire(address: string) {
       from.on('close', () => to.destroy());
       from.on('error', () => {});
     };
-    const far = createConnection(Number(port || 5432), hostname);
+    const far = createConnection(port, host);
     passOn(near, far);
     passOn(far, near);
   }).listen(0);
