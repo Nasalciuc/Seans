@@ -46,8 +46,11 @@ export function encodeEvent<T extends EventType>(type: T, data: EventData<T>): u
 
 function decodeEnvelope(content: Buffer): EventEnvelope {
   const raw = parseJson(content);
-  const codec = codecs[raw?.type as EventType];
-  if (!codec || typeof raw?.id !== 'string') throw new PermanentError('unknown_event');
+  if (typeof raw?.id !== 'string' || typeof raw.type !== 'string') {
+    throw new PermanentError('not_an_event');
+  }
+  const codec = codecs[raw.type as EventType];
+  if (!codec) throw notForThisVersion(raw.type);
   return { ...raw, data: codec.fromJSON(raw.data) } as unknown as EventEnvelope;
 }
 
@@ -63,6 +66,12 @@ function parseJson(content: Buffer): Record<string, unknown> | null {
 export class PermanentError extends Error {
   override readonly name = 'PermanentError';
 }
+
+/**
+ * During a release two versions of a service share its queue, and the older one gets events that
+ * only the newer one can take. After a pause they may find it.
+ */
+const notForThisVersion = (type: string) => new Error(`this version does not take ${type}`);
 
 /** The services that will take it have never started, so none of their queues exists. */
 export class NoQueueError extends Error {
@@ -296,7 +305,7 @@ export class EventBus {
     try {
       const event = decodeEnvelope(message.content);
       const handler = handlers[event.type] as ((e: EventEnvelope) => Promise<void>) | undefined;
-      if (!handler) throw new PermanentError(`no_handler_for_${event.type}`);
+      if (!handler) throw notForThisVersion(event.type);
       await runInContext({ requestId: event.traceId ?? event.id }, () => handler(event));
       eventsConsumed.inc({ type: event.type, outcome: 'ok' });
       eventHandled.publish({ service: this.service, id: event.id } satisfies EventHandled);

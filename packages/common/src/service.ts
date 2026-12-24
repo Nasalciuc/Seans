@@ -14,7 +14,7 @@ export interface ServiceOptions {
     port: number;
     trustedProxies: string[];
     /** Runs after the common setup, before the first request. */
-    configure?: (app: NestFastifyApplication) => void;
+    configure?: (app: NestFastifyApplication) => void | Promise<void>;
   };
 }
 
@@ -42,7 +42,7 @@ async function build({ module, logger, grpc, http }: ServiceOptions): Promise<{
     const app = await NestFactory.create<NestFastifyApplication>(module, adapter, nestOptions);
     const listen = async () => {
       await configureHttp(app, logger);
-      http.configure?.(app);
+      await http.configure?.(app);
       if (grpc) app.connectMicroservice(grpc);
       // Or gRPC would take calls while `onModuleInit` still prepares what they need.
       await app.init();
