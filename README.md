@@ -80,7 +80,7 @@ sequenceDiagram
   participant R as rating
   participant P as Postgres
   B->>B: write it down, show it at once
-  B->>G: PUT /films/{id}/vote
+  B->>G: PUT /api/v1/films/{id}/vote
   G->>R: PutVote
   R->>P: one statement: the vote and what it changed
   R-->>B: saved
