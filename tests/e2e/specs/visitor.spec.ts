@@ -8,6 +8,8 @@ test('the programme opens with the next premiere, and the clock is running', asy
   const premiere = page.getByRole('region').first();
   await expect(premiere.getByRole('heading', { level: 1 })).toBeVisible();
   const timer = premiere.getByRole('timer');
+  // Its places are empty until the page knows what time it is.
+  await expect(timer).toHaveText(/\d/);
   const before = await timer.innerText();
   await expect.poll(() => timer.innerText()).not.toBe(before);
   await expect(page.getByRole('heading', { name: 'Programul săptămânii' })).toBeVisible();
@@ -38,13 +40,25 @@ test('films can be found by genre, order and kind, and the address remembers', a
 
   await page.reload();
   await expect(page.getByLabel('Ce arăt')).toHaveValue('seriale');
+  await page.getByRole('main').getByRole('link', { name: 'Linia 22' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Linia 22' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel('Ce arăt')).toHaveValue('seriale');
   await expect(page.getByRole('link', { name: 'Linia 22' })).toBeVisible();
+
+  // Another one right after the first, before the server could say anything about the page.
+  await page.goto('/ro/filme');
+  await page.route('**/ro/filme?*', () => {});
+  await page.getByLabel('Ordinea').selectOption('După an');
+  await page.getByLabel('Ce arăt').selectOption('Doar seriale');
+  await expect(page).toHaveURL(/\?ordine=an&tip=seriale$/);
+  await expect(page.getByLabel('Ordinea')).toHaveValue('an');
 
   // An empty answer is said, not only shown.
   await page.route('**/api/v1/films?*', (route) =>
     route.fulfill({ json: { films: [], nextCursor: null } }),
   );
-  await page.getByLabel('Ordinea').selectOption('După an');
+  await page.getByLabel('Ordinea').selectOption('Adăugate recent');
   await expect(page.getByRole('status')).toContainText('Niciun film');
 });
 
@@ -164,20 +178,28 @@ test('a film still to come cannot be rated yet', async ({ page }) => {
 
 test('the lights go down for every text at once', async ({ page }) => {
   await page.goto('/ro/film/sintel');
-  const late = await page.evaluate(async () => {
+  const lights = page.getByRole('button', { name: 'Stinge lumina' });
+  const wrong = await lights.evaluate(async (button: HTMLElement) => {
     const colour = (element: Element) => getComputedStyle(element).color;
-    const root = document.documentElement;
-    const before = colour(root);
-    const texts = [...document.querySelectorAll('body *')].filter((e) => colour(e) === before);
-    document.querySelector<HTMLElement>('[aria-label="Stinge lumina"]')?.click();
-    while (colour(root) === before) await new Promise(requestAnimationFrame);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const halfway = colour(root);
-    return texts
-      .filter((element) => element.isConnected && colour(element) !== halfway)
-      .map((element) => element.outerHTML.slice(0, 80));
+    // One plain word in each colour of a text, and with it all that look the same.
+    const groups = ['--ink', '--muted'].map((name) => {
+      const word = document.body.appendChild(document.createElement('span'));
+      word.style.color = `var(${name})`;
+      const before = colour(word);
+      const texts = [...document.querySelectorAll('body *')].filter((e) => colour(e) === before);
+      return { name, word, before, texts };
+    });
+    button.click();
+    // The lights need 900 ms. This is halfway.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return groups.flatMap(({ name, word, before, texts }) => {
+      const now = colour(word);
+      if (now === before) return `${name} has not changed`;
+      const late = texts.filter((text) => text.isConnected && colour(text) !== now);
+      return late.map((text) => text.outerHTML.slice(0, 80));
+    });
   });
-  expect(late).toEqual([]);
+  expect(wrong).toEqual([]);
 });
 
 test('the lights stay off after a reload, without a white flash', async ({ page }) => {
