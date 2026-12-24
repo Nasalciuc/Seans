@@ -7,6 +7,10 @@ import { z } from 'zod';
 
 const dateTime = z.iso.datetime();
 
+// What comes from outside, without the character 0 and the year 0: Postgres refuses both.
+const givenText = z.string().refine((text) => !text.includes('\0'));
+const givenDateTime = dateTime.refine((date) => !date.startsWith('0000'));
+
 export const localeQuery = z.enum(['ro', 'ru']).default('ro');
 export const slugParam = z
   .string()
@@ -83,7 +87,7 @@ export const listFilmsQuery = z.object({
 });
 
 export const programmeQuery = z
-  .object({ locale: localeQuery, from: dateTime, to: dateTime })
+  .object({ locale: localeQuery, from: givenDateTime, to: givenDateTime })
   .refine(({ from, to }) => {
     const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
     return days > 0 && days <= 62;
@@ -92,7 +96,7 @@ export const programmeQuery = z
 export const searchQuery = z.object({
   locale: localeQuery,
   // Two letters match half the catalogue and cost the most.
-  q: z.string().trim().min(3).max(80),
+  q: givenText.trim().min(3).max(80),
 });
 
 /* -------------------------------------------------------------- people -- */
@@ -163,7 +167,7 @@ export const voteSavedSchema = z
   })
   .meta({ id: 'VoteSaved' });
 
-export const reviewBody = z.object({ body: z.string().trim().min(20).max(4000) });
+export const reviewBody = z.object({ body: givenText.trim().min(20).max(4000) });
 
 export const reviewSchema = z
   .object({
@@ -205,4 +209,4 @@ export const importResultSchema = z
   })
   .meta({ id: 'ImportResult' });
 
-export const publishBody = z.object({ releaseAt: dateTime.nullable().default(null) });
+export const publishBody = z.object({ releaseAt: givenDateTime.nullable().default(null) });

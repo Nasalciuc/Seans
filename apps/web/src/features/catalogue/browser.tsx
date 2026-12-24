@@ -1,7 +1,7 @@
 'use client';
 
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { publicApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import type { FilmPage } from '@/shared/api/types';
@@ -31,7 +31,6 @@ export function Browser({
   madeAt: number;
 }) {
   const { locale, t } = useI18n();
-  const router = useRouter();
   const path = usePathname();
   const address = useSearchParams();
   const sort = known(SORTS, address.get('ordine')) ?? 'nota';
@@ -65,11 +64,15 @@ export function Browser({
     placeholderData: (previous) => previous,
   });
 
+  // Not through the router: it would ask the server for this page again, which is the same with
+  // any filter, and the choice would wait for the answer.
+  const show = (filters: URLSearchParams) =>
+    history.replaceState(null, '', filters.size > 0 ? `${path}?${filters}` : path);
   const change = (name: string, value: string | null) => {
-    const next = new URLSearchParams(address);
+    const next = new URLSearchParams(location.search);
     if (value === null) next.delete(name);
     else next.set(name, value);
-    router.replace(next.size > 0 ? `${path}?${next}` : path, { scroll: false });
+    show(next);
   };
 
   const loaded = films.data?.pages.flatMap((page) => page.films);
@@ -132,7 +135,7 @@ export function Browser({
             <Empty title={t.catalogue.empty} text={t.catalogue.emptyText}>
               <button
                 type="button"
-                onClick={() => router.replace(path, { scroll: false })}
+                onClick={() => show(new URLSearchParams())}
                 className={button('plain')}
               >
                 {t.catalogue.clear}
