@@ -66,8 +66,11 @@ export async function createTestDatabase(migrationsFolder?: string) {
 export async function createTestBroker() {
   const url = new URL(testUrls.rabbitmq);
   url.pathname = `/${uniqueName('test')}`;
-  // Without a name in the address, the library logs in as guest too.
-  const login = decodeURIComponent(`${url.username || 'guest'}:${url.password || 'guest'}`);
+  const { username, password } = url;
+  // As the library does with an address that names nobody.
+  const login = decodeURIComponent(
+    username || password ? `${username}:${password}` : 'guest:guest',
+  );
   const admin = async (method: 'PUT' | 'DELETE') => {
     const response = await fetch(`${testUrls.rabbitmqAdmin}/api/vhosts${url.pathname}`, {
       method,
