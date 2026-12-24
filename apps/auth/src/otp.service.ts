@@ -14,14 +14,15 @@ const MAX_ATTEMPTS = 5;
 
 /**
  * The order matters: whoever types the email of somebody else stops at the limits of their own
- * address. However patient they are, half of the codes of that person are left. And the limits
- * for an hour come last, so a refusal of the others costs nothing there.
+ * address. The hours of the last two do not begin together, so they can take twice five codes in
+ * an hour of that person, and a third is still left. And these two come last, so a refusal of the
+ * others costs nothing there.
  */
 const PER_IP: Limit = { name: 'otp_ip', max: 30, windowSeconds: 600 };
 const RESEND: Limit = { name: 'otp_resend', max: 1, windowSeconds: RESEND_AFTER_SECONDS };
 const ALL: Limit = { name: 'otp_all', max: 600, windowSeconds: 60 };
 const PER_IP_AND_EMAIL: Limit = { name: 'otp_ip_email', max: 5, windowSeconds: 3600 };
-const PER_EMAIL: Limit = { name: 'otp_email', max: 10, windowSeconds: 3600 };
+const PER_EMAIL: Limit = { name: 'otp_email', max: 15, windowSeconds: 3600 };
 
 /** Compare, count the attempt and burn the code in one step, or two guesses could race. */
 const CHECK = `
