@@ -2,12 +2,18 @@ import { type BrowserContext, test as base, expect, type Page } from '@playwrigh
 
 const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8025';
 
+interface Problems {
+  seen: string[];
+  /** What the test itself has caused. */
+  expected: RegExp[];
+}
+
 /** Writes down what goes wrong in every page of a browser: exceptions, and errors in the console. */
-export function watch(context: BrowserContext, problems: string[]): void {
-  context.on('weberror', (event) => problems.push(`exception: ${event.error().message}`));
+export function watch(context: BrowserContext, { seen }: Problems): void {
+  context.on('weberror', (event) => seen.push(`exception: ${event.error().message}`));
   context.on('console', (message) => {
     if (message.type() !== 'error') return;
-    problems.push(`${message.text()} ${message.location().url}`);
+    seen.push(`${message.text()} ${message.location().url}`);
   });
 }
 
@@ -15,13 +21,14 @@ export function watch(context: BrowserContext, problems: string[]): void {
  * Every page is watched while it is used: a failed request, a script stopped by the content
  * policy or an exception fails the test, even if the screen looks right.
  */
-export const test = base.extend<{ problems: string[] }>({
+export const test = base.extend<{ problems: Problems }>({
   problems: [
     async ({ context }, use) => {
-      const problems: string[] = [];
+      const problems: Problems = { seen: [], expected: [] };
       watch(context, problems);
       await use(problems);
-      expect(problems).toEqual([]);
+      const { seen, expected } = problems;
+      expect(seen.filter((problem) => !expected.some((known) => known.test(problem)))).toEqual([]);
     },
     { auto: true },
   ],
@@ -32,11 +39,13 @@ export { expect };
 export const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-/** Something the test itself has caused. It has to be there, and only it is forgiven. */
-export async function expectProblem(problems: string[], expected: RegExp): Promise<void> {
-  await expect.poll(() => problems.some((problem) => expected.test(problem))).toBe(true);
-  const others = problems.filter((problem) => !expected.test(problem));
-  problems.splice(0, problems.length, ...others);
+/**
+ * Something the test itself has caused. It has to be there, and only it is forgiven, also when it
+ * comes once more: the site tries again what may work the second time.
+ */
+export async function expectProblem(problems: Problems, expected: RegExp): Promise<void> {
+  await expect.poll(() => problems.seen.some((problem) => expected.test(problem))).toBe(true);
+  problems.expected.push(expected);
 }
 
 export const newEmail = () =>

@@ -136,6 +136,8 @@ test('an answer from before the vote does not bring the old one back', async ({ 
 });
 
 test('a review is written, shown as text, changed and deleted', async ({ page, problems }) => {
+  // The page for everyone may need most of a minute to show it.
+  test.setTimeout(75_000);
   await page.goto('/ro/intra?dupa=/ro/film/wing-it');
   await login(page);
   // Another try finds the review of the one before it, which failed.
@@ -183,7 +185,6 @@ test('a review is written, shown as text, changed and deleted', async ({ page, p
   await expect(listed(mark)).toHaveCount(0);
   await expectProblem(problems, /status of 503 .*\/me\/films\/[\w-]+$/);
 });
-test.describe.configure({ timeout: 75_000 });
 
 test('the list of films to see', async ({ page }) => {
   await page.goto('/ro/intra?dupa=/ro/film/trei-ierni');
@@ -402,8 +403,20 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
 test('checks a code or asks for another, one at a time and once', async ({ page, problems }) => {
   await page.clock.install();
   await page.goto('/ro/intra');
-  await page.getByLabel('Adresa de email').fill(newEmail());
+  const address = page.getByLabel('Adresa de email');
+  await address.fill(newEmail());
+  const leaving = Promise.withResolvers<void>();
+  await page.route(
+    '**/api/v1/auth/otp',
+    async (route) => {
+      await leaving.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await page.getByRole('button', { name: 'Trimite codul' }).click();
+  await expect(address, 'the code goes to the one that was sent').not.toBeEditable();
+  leaving.resolve();
   const code = page.getByLabel('Codul din email');
   await expect(code).toBeVisible();
   // Only the clock of the page has moved. The server would still say no, so it is not asked.
