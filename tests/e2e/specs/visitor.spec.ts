@@ -249,7 +249,10 @@ test('with the keyboard, the arrows only look at the seats and the space bar tak
 
 test('a film still to come cannot be rated yet', async ({ page }) => {
   await page.goto('/ro/film/gradina-de-noapte');
-  await expect(page.getByText('Notele și recenziile se deschid după premieră.')).toBeVisible();
+  await expect(
+    page.getByText('Notele și recenziile se deschid după premieră.'),
+    'after a week without `pnpm seed`, this film is out as well',
+  ).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
 });
 
