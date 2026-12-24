@@ -7,7 +7,7 @@ import { type FormEvent, useState } from 'react';
 import { personalApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import { forgetSession, logOut } from '@/shared/api/session';
-import type { Me } from '@/shared/api/types';
+import type { Me, SessionList } from '@/shared/api/types';
 import { deviceName } from '@/shared/lib/device';
 import { loginLink } from '@/shared/lib/login-link';
 import { fill } from '@/shared/lib/text';
@@ -165,15 +165,22 @@ function Devices() {
   const leave = useLeave();
   const account = useAccount();
   const api = personalApi(account);
-  const queryKey = mine(account, 'sessions');
   const sessions = useQuery({
-    queryKey,
+    queryKey: mine(account, 'sessions'),
     queryFn: () => unwrap(api.GET('/api/v1/me/sessions')),
   });
   const close = useMutation({
     mutationFn: (id: string) =>
       unwrap(api.DELETE('/api/v1/me/sessions/{id}', { params: { path: { id } } })),
-    onSuccess: () => queries.invalidateQueries({ queryKey }),
+    // Taken off here. If the list were asked for again and did not come, the device would still
+    // be there, as if it had not been closed.
+    onSuccess: (_, closed) =>
+      keepMine<SessionList | undefined>(
+        queries,
+        account,
+        ['sessions'],
+        (list) => list && { sessions: list.sessions.filter(({ id }) => id !== closed) },
+      ),
   });
   const closeAll = useMutation({
     mutationFn: async () => {
