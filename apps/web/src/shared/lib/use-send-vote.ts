@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-query';
 import { personalApi } from '../api/browser';
 import { unwrap } from '../api/error';
-import { getAccount } from '../api/session';
+import { type Account, getAccount } from '../api/session';
 import { alone } from './alone';
 import { watchRating } from './ratings';
 import { keepMyFilm, myFilmKey } from './use-my-film';
@@ -29,11 +29,12 @@ const VOTES = 'vote';
  * of the outbox only when its turn comes: until then the person can change it, take it back or
  * leave.
  */
-const send = (queries: QueryClient, filmId: string): Promise<Saved | null> =>
+const send = (queries: QueryClient, owner: Account, filmId: string): Promise<Saved | null> =>
   alone('votes', async () => {
-    const owner = getAccount();
+    // Somebody else can be here by now, and their votes leave under their own name.
+    if (!owner || getAccount() !== owner) return null;
     const ballot = lastBallot(owner, filmId);
-    if (!owner || !ballot) return null;
+    if (!ballot) return null;
     const { vote } = ballot;
     try {
       const countsAt = await put(owner, filmId, vote);
@@ -63,7 +64,7 @@ export function useSendVote() {
   const account = useAccount();
   return useMutation({
     mutationKey: [VOTES, account],
-    mutationFn: (filmId: string) => send(queries, filmId),
+    mutationFn: (filmId: string) => send(queries, account, filmId),
     onSuccess: async (saved, filmId) => {
       if (!saved) return;
       if (saved.countsAt === null) void watchRating(queries, filmId);
