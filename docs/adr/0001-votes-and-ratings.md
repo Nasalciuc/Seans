@@ -10,8 +10,10 @@ and `new` from the same upsert, so two clicks at the same moment cannot both bel
 first. Once a second, one instance takes an advisory lock, deletes the changes that are due and
 adds their sums to `film_stats`.
 
-**What it costs.** The average is about a second old, more if the sums take longer or fail, plus
-what the page adds. The person sees their own vote at once, from their own data.
+**What it costs.** On the page of a film the average is about a second old, more if the sums take
+longer or fail. The lists take it from the catalogue, which is told of a change at most every five
+seconds. What a page is kept for comes on top. The person sees their own vote at once, from their
+own data.
 
 **What else came for free.** A change has a due time. Votes of accounts younger than an hour are
 saved, but count when the account is an hour old, so accounts made in the minute of a premiere
