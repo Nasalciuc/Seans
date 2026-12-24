@@ -122,10 +122,11 @@ function toInput(movie: Movie): FilmInput {
   const directors = movie.credits.crew.filter((person) => person.job === 'Director');
   const trailer = movie.videos.results.find((v) => v.site === 'YouTube' && v.type === 'Trailer');
   const genres = movie.genres.flatMap(({ id }) => GENRES[id] ?? []);
+  const title = movie.title || movie.original_title;
 
   return {
     // The number keeps remakes and films with the same name apart.
-    slug: `${slugify(movie.title || movie.original_title)}-${movie.id}`,
+    slug: `${slugify(title)}-${movie.id}`,
     tmdbId: movie.id,
     originalTitle: movie.original_title,
     year,
@@ -136,7 +137,7 @@ function toInput(movie: Movie): FilmInput {
       const found = movie.translations.translations.find((t) => t.iso_639_1 === locale)?.data;
       return {
         locale,
-        title: found?.title || movie.title,
+        title: found?.title || title,
         tagline: found?.tagline || movie.tagline || '',
         overview: found?.overview || movie.overview,
       };

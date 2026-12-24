@@ -49,7 +49,7 @@ export default async function ProgrammePage(props: PageParams) {
         </header>
       )}
 
-      <Week films={week.films} locale={locale} t={t} />
+      <Week films={week.films} today={today} locale={locale} t={t} />
 
       <section aria-labelledby="catalog" className="pt-16">
         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">

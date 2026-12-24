@@ -19,7 +19,7 @@ pnpm e2e               # needs `pnpm start`, and a browser: see README.md
 
 pnpm gen               # after a change in packages/contracts/proto
 pnpm api               # after a change in the gateway's schemas or routes
-pnpm --filter @seans/<service> db:generate   # after a change in its schema.ts
+pnpm --filter @seans/users db:generate   # after a change in that service's schema.ts
 ```
 
 ## Rules that hold the system together

@@ -6,8 +6,18 @@ import { genreInText } from '@/shared/lib/text';
 import { addDays, dayOf, formatTime, formatWeekday } from '@/shared/lib/time';
 
 /** Seven days, as on the sheet pinned at the entrance of a cinema. */
-export function Week({ films, locale, t }: { films: Film[]; locale: Locale; t: Messages }) {
-  const today = dayOf(new Date());
+export function Week({
+  films,
+  today,
+  locale,
+  t,
+}: {
+  films: Film[];
+  /** The day the films were asked for. By now it can be past midnight. */
+  today: string;
+  locale: Locale;
+  t: Messages;
+}) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
   return (
     <section aria-labelledby="saptamana">

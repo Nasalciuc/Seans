@@ -4,14 +4,14 @@ import { InjectDb, InjectLogger, InjectRedisState } from '@seans/common/infra';
 import type { Logger } from '@seans/common/logger';
 import { Periodic } from '@seans/common/periodic';
 import type { Redis } from '@seans/common/redis';
-import { and, gt } from 'drizzle-orm';
+import { and, gt, sql } from 'drizzle-orm';
 import { sessions } from './schema.js';
 
 /** Set by hand before a release. It works only with an expiry, so nobody can forget it on. */
 export const SUSPEND_ROTATION_KEY = 'lever:auth:suspend-rotation';
 
 const POLL_MS = 5000;
-/** Read a little further back every time: clocks and commits are not exact. */
+/** Read a little further back every time: a change is dated before others can see it. */
 const OVERLAP_MS = 60_000;
 
 /**
@@ -22,7 +22,8 @@ const OVERLAP_MS = 60_000;
 @Injectable()
 export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
   private readonly closed = new Map<string, number>();
-  private readSince = new Date(0);
+  /** On a clock that nobody sets. At first it says 1970, so the first read finds everything. */
+  private readAt = -performance.timeOrigin;
   /** The key ends by itself, and so does this, even if nobody can be asked about it any more. */
   private suspendedUntil = 0;
   private readonly job: Periodic;
@@ -71,13 +72,17 @@ export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
   }
 
   private async readClosed(): Promise<void> {
-    const startedAt = Date.now();
+    // The database dates the changes, with its own clock. Ours only tells how much time has passed.
+    const startedAt = performance.now();
+    const passed = (startedAt - this.readAt + OVERLAP_MS) / 1000;
+    const since = sql`now() - make_interval(secs => ${passed})`;
     const rows = await this.db
       .select({ id: sessions.id, expiresAt: sessions.expiresAt })
       .from(sessions)
-      .where(and(gt(sessions.revokedAt, this.readSince), gt(sessions.expiresAt, new Date())));
+      .where(and(gt(sessions.revokedAt, since), gt(sessions.expiresAt, new Date())));
     for (const row of rows) this.closed.set(row.id, row.expiresAt.getTime());
-    this.readSince = new Date(startedAt - OVERLAP_MS);
-    for (const [id, expiresAt] of this.closed) if (expiresAt < startedAt) this.closed.delete(id);
+    this.readAt = startedAt;
+    const now = Date.now();
+    for (const [id, expiresAt] of this.closed) if (expiresAt < now) this.closed.delete(id);
   }
 }

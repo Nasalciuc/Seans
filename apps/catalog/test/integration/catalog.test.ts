@@ -394,6 +394,17 @@ describe('catalog', () => {
       expect(ru.film?.film?.title).toBe('Northern Light');
     });
 
+    it('falls back to the original title, not to nothing', async () => {
+      const untitled = { ...movie, id: 88, title: '', translations: { translations: [] } };
+      tmdbAnswers.set('88', json(untitled));
+      const { results } = await catalog.importFromTmdb({ tmdbIds: [88] }, admin);
+      await catalog.publishFilm({ filmId: results[0]?.filmId ?? '' }, admin);
+      for (const locale of ['ro', 'ru']) {
+        const { film } = await catalog.getFilm({ locale, slug: 'lumina-de-nord-88' });
+        expect(film?.film?.title).toBe('Lumina de nord');
+      }
+    });
+
     it('keeps the address of a film that changes its title there', async () => {
       tmdbAnswers.set('90', json({ ...movie, id: 90, title: 'Working Title' }));
       const first = await catalog.importFromTmdb({ tmdbIds: [90] }, admin);

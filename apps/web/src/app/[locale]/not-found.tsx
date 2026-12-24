@@ -12,7 +12,7 @@ export default function NotFound() {
       <p aria-hidden="true" className="font-display text-3xl font-extrabold text-accent">
         404
       </p>
-      <Empty title={t.notFound.title} text={t.notFound.text}>
+      <Empty wholePage title={t.notFound.title} text={t.notFound.text}>
         <Link href={`/${locale}`} className={button('primary')}>
           {t.notFound.back}
         </Link>

@@ -28,7 +28,6 @@ export function RatingPanel({ film }: { film: FilmDetails }) {
       return { rating: fresh.rating, histogram: fresh.histogram };
     },
     initialData: { rating: film.rating, histogram: film.histogram },
-    staleTime: Number.POSITIVE_INFINITY,
   });
   const { rating, histogram } = ratings.data;
   const { vote, cast, message } = useVote(id);

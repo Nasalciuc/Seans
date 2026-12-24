@@ -179,7 +179,7 @@ export async function startFakeService<S extends GrpcService>(
       const handler = handlers[name as keyof S];
       if (!handler) return reply({ code: grpc.status.UNIMPLEMENTED });
       try {
-        reply(null, await handler(call.request as never, call.metadata));
+        reply(null, await handler(call.request as never, call.metadata, call));
       } catch (error) {
         const known = error instanceof DomainError ? error : new DomainError('INTERNAL', 'fake');
         reply(toGrpcStatus(known));
