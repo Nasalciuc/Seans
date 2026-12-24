@@ -12,7 +12,7 @@ export const SUSPEND_ROTATION_KEY = 'lever:auth:suspend-rotation';
 
 const POLL_MS = 5000;
 /** Read a little further back every time: a change is dated before others can see it. */
-const OVERLAP_MS = 60_000;
+const OVERLAP_SECONDS = 60;
 
 /**
  * What a refresh must know without asking anyone: which sessions are closed, and whether
@@ -22,8 +22,11 @@ const OVERLAP_MS = 60_000;
 @Injectable()
 export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
   private readonly closed = new Map<string, number>();
-  /** On a clock that nobody sets. At first it says 1970, so the first read finds everything. */
-  private readAt = -performance.timeOrigin;
+  /**
+   * When the last read began, by the clock of the database, which also dates the changes. Ours
+   * may be wrong, or may have stood still with the whole machine.
+   */
+  private readAt = '-infinity';
   /** The key ends by itself, and so does this, even if nobody can be asked about it any more. */
   private suspendedUntil = 0;
   private readonly job: Periodic;
@@ -72,16 +75,14 @@ export class SessionGuard implements OnModuleInit, OnApplicationShutdown {
   }
 
   private async readClosed(): Promise<void> {
-    // The database dates the changes, with its own clock. Ours only tells how much time has passed.
-    const startedAt = performance.now();
-    const passed = (startedAt - this.readAt + OVERLAP_MS) / 1000;
-    const since = sql`now() - make_interval(secs => ${passed})`;
+    const { rows: clock } = await this.db.execute<{ now: string }>(sql`SELECT now()`);
+    const since = sql`${this.readAt}::timestamptz - make_interval(secs => ${OVERLAP_SECONDS})`;
     const rows = await this.db
       .select({ id: sessions.id, expiresAt: sessions.expiresAt })
       .from(sessions)
       .where(and(gt(sessions.revokedAt, since), gt(sessions.expiresAt, new Date())));
     for (const row of rows) this.closed.set(row.id, row.expiresAt.getTime());
-    this.readAt = startedAt;
+    this.readAt = clock[0]?.now ?? this.readAt;
     const now = Date.now();
     for (const [id, expiresAt] of this.closed) if (expiresAt < now) this.closed.delete(id);
   }
