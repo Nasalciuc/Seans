@@ -61,7 +61,7 @@ export function Providers({
   );
 }
 
-/** Nothing of a person stays in memory once they have left, in whichever tab that was. */
+/** What was read about a person is forgotten once they have left, in whichever tab that was. */
 function Forget() {
   const account = useAccount();
   const queries = useQueryClient();

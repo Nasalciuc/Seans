@@ -28,7 +28,7 @@ pnpm --filter @seans/users db:generate   # after a change in that service's sche
 - No transaction stays open across a network call.
 - Handlers of events run twice sooner or later: they must end in the same state.
 - An event that must not be lost is written in the same transaction as the data (outbox).
-- Only the gateway retries, once, and only what can be repeated.
+- Of the services, only the gateway retries, once, and only what can be repeated.
 - Identity comes from gRPC metadata, set by the gateway. Never from a request body.
 - No HTML depends on who is logged in. Personal data is fetched by the browser.
 - A change in a contract must work with the previous version still running.
