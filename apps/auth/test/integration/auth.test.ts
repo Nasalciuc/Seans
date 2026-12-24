@@ -191,19 +191,21 @@ describe('auth', () => {
     it('a stranger typing my address cannot lock me out, be it in a hurry or patiently', async () => {
       const [email, stranger] = [newEmail(), newIp()];
       const ask = () => auth.sendOtp({ email, locale: 'ro', ip: stranger });
-      const forget = (limit: string) => redis.del(`rl:${limit}:${stranger}|${email}`);
-      // The last minutes of one hour and the first of the next, all in the same hour of mine.
-      for (const _ of ['hour', 'next hour']) {
+      const isOver = (limit: string) => redis.del(`rl:${limit}:${stranger}|${email}`);
+      const askPatiently = async () => {
         for (let i = 0; i < 5; i++) {
           await requestCode(email, stranger);
           await expect(ask()).rejects.toMatchObject({ reason: 'otp_wait' });
-          await forget('otp_resend');
+          await isOver('otp_resend');
         }
         await expect(ask()).rejects.toMatchObject({ reason: 'otp_too_many' });
-        await forget('otp_resend');
-        await forget('otp_ip_email');
-      }
-      for (let i = 0; i < 40; i++) await ask().catch(() => {});
+        await isOver('otp_resend');
+      };
+      // The last minutes of one hour and the first of the next, all in the same hour of mine.
+      await askPatiently();
+      await isOver('otp_ip_email');
+      await askPatiently();
+      for (let i = 0; i < 40; i++) await expect(ask()).rejects.toThrow();
       await expect(login(email)).resolves.toMatchObject({ isNewAccount: true });
     });
 
