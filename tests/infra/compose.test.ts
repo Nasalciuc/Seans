@@ -18,6 +18,7 @@ interface Service {
   secrets?: { source: string; target: string }[];
   environment?: Record<string, string>;
   read_only?: boolean;
+  cap_add?: string[];
   cap_drop?: string[];
   security_opt?: string[];
   mem_limit?: string;
@@ -136,6 +137,7 @@ describe.each([
   it.each(servicesOf(system))('%s runs with as little power as possible', (_name, service) => {
     expect(service.read_only).toBe(true);
     expect(service.cap_drop).toEqual(['ALL']);
+    expect(service.cap_add).toBeUndefined();
     expect(service.security_opt).toContain('no-new-privileges:true');
     expect(service.mem_limit).toBeDefined();
     expect(service.privileged ?? service.network_mode ?? service.pid).toBeUndefined();

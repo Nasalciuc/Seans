@@ -12,6 +12,12 @@ import {
   watch,
 } from '../support';
 
+/** From now on the server is too busy for this, and only for this. */
+const refuse = (page: Page, method: string, url: string) =>
+  page.route(url, (route) =>
+    route.request().method() === method ? route.fulfill({ status: 503 }) : route.continue(),
+  );
+
 /** Votes that this browser has not brought to the server yet. */
 const votesWaiting = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('seans.vote')));
@@ -165,7 +171,7 @@ test('a review is written, shown as text, changed and deleted', async ({ page, p
   await page.getByRole('button', { name: 'Schimbă recenzia' }).click();
   await expect(page.getByLabel('Recenzia ta')).toHaveValue(changed);
   // What the server has agreed to is shown even if it cannot be read again.
-  await page.route('**/api/v1/me/films/*', (route) => route.fulfill({ status: 503 }));
+  await refuse(page, 'GET', '**/api/v1/me/films/*');
   await page.getByRole('button', { name: 'Șterge recenzia' }).click();
   await expect(page.getByRole('button', { name: 'Scrie o recenzie' })).toBeVisible();
   await expect(listed(mark)).toHaveCount(0);
@@ -266,18 +272,14 @@ test('when the server refuses, the page says so and shows what is true', async (
   const added = taken(page, 'PUT', /\/me\/watchlist\//);
   await page.getByRole('button', { name: 'Vreau să văd' }).click();
   await added;
-  const refuse = (url: string) =>
-    page.route(url, (route) =>
-      route.request().method() === 'DELETE' ? route.fulfill({ status: 503 }) : route.continue(),
-    );
 
-  await refuse('**/api/v1/me/watchlist/*');
+  await refuse(page, 'DELETE', '**/api/v1/me/watchlist/*');
   await page.goto('/ro/lista');
   await page.getByRole('button', { name: 'Scoate din listă: Primăvara' }).click();
   await expect(page.getByText('Nu a mers.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Primăvara' })).toBeVisible();
 
-  await refuse('**/auth/refresh');
+  await refuse(page, 'DELETE', '**/auth/refresh');
   await page.goto('/ro/cont');
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
   await expect(page.getByText('Nu a mers.')).toBeVisible();
@@ -285,7 +287,7 @@ test('when the server refuses, the page says so and shows what is true', async (
 
   // Whatever else does not answer, one can always leave.
   await page.unroute('**/auth/refresh');
-  await page.route('**/api/v1/me', (route) => route.fulfill({ status: 503 }));
+  await refuse(page, 'GET', '**/api/v1/me');
   await page.reload();
   await page.getByRole('button', { name: 'Ieși din cont' }).click();
   await expect(page).toHaveURL(/\/ro$/);
@@ -308,11 +310,12 @@ test('name, devices and leaving', async ({ page, browser, problems }) => {
 
   const name = page.getByLabel('Numele tău');
   const save = page.getByRole('button', { name: 'Salvează numele' });
-  await page.route('**/api/v1/me', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await refuse(page, 'PATCH', '**/api/v1/me');
   await name.fill('Ștefan');
   await save.click();
   await expect(name).toHaveAttribute('aria-invalid', 'true');
   await expectProblem(problems, /status of 503 .*\/api\/v1\/me$/);
+  await page.unroute('**/api/v1/me');
   // What was wrong with that one says nothing about this one.
   await name.fill('Ștefan Țurcanu');
   await expect(name).toHaveAttribute('aria-invalid', 'false');
@@ -360,6 +363,7 @@ test('checks a code or asks for another, one at a time and once', async ({ page,
   });
   await code.fill('123456');
   await expect(another).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Folosește altă adresă' })).toBeDisabled();
   checked.resolve();
   await expect(another).toBeEnabled();
   await expect(code).toBeFocused();
