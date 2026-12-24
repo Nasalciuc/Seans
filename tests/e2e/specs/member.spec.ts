@@ -271,7 +271,8 @@ test('the next person at the same computer starts from nothing', async ({ page }
   const openTheBestFilm = async () => {
     await page.getByRole('navigation').getByRole('link', { name: 'Top' }).click();
     await page.getByRole('main').locator('a[href^="/ro/film/"]').first().click();
-    await expect(page.getByRole('radio')).toHaveCount(10);
+    // Offered only after the server has said what this person did here before.
+    await expect(page.getByRole('button', { name: 'Scrie o recenzie' })).toBeVisible();
   };
   await page.goto('/ro/intra');
   await login(page);
