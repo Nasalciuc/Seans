@@ -93,8 +93,8 @@ describe('gateway', () => {
 
     // How often this computer has tried a code is remembered for ten minutes, across runs.
     const redis = createRedis(testUrls.redis, 'test', testLogger);
+    opened.defer(() => redis.disconnect());
     await redis.del('rl:verify:127.0.0.1');
-    redis.disconnect();
   });
   beforeEach(() => {
     for (const handlers of [auth, users, catalog, rating] as Record<string, unknown>[]) {
@@ -207,9 +207,12 @@ describe('gateway', () => {
 
     it('opens without the rating service, with the last rating known', async () => {
       catalog.getFilm = () => ({ film: details });
+      rating.getFilmStats = () => {
+        throw new DomainError('UNAVAILABLE', 'x');
+      };
       const response = await get('/films/sintel');
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ rating: { votes: 10 }, histogram: null });
+      expect(await response.json()).toMatchObject({ rating: film.rating, histogram: null });
     });
 
     it('does not wait for a slow rating service', async () => {

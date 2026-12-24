@@ -13,6 +13,8 @@ export function createRedis(url: string, name: string, logger: Logger): Redis {
     connectionName: name,
     commandTimeout: 200,
     socketTimeout: 1000,
+    // Whoever asked has gone on without the answer. Sent once more, a hit would count twice.
+    autoResendUnfulfilledCommands: false,
     maxRetriesPerRequest: 1,
     retryStrategy: (attempt) => Math.min(attempt * 200, 5000),
   });
