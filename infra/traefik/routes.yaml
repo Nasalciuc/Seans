@@ -4,9 +4,7 @@ http:
       rule: PathPrefix(`/api/`)
       service: gateway
       middlewares: [per-address, small-bodies, compress]
-    # Straight to auth: when everyone comes back at once, the gateway is not in the way. All of
-    # it, whatever the method: a browser sends the refresh cookie along, and the site, which
-    # takes everything else, must not see it.
+    # Straight to auth: when everyone comes back at once, the gateway is not in the way.
     refresh:
       rule: PathPrefix(`/auth/refresh`)
       service: auth
@@ -15,7 +13,7 @@ http:
       rule: PathPrefix(`/`)
       priority: 1
       service: web
-      middlewares: [compress]
+      middlewares: [without-cookies, compress]
 
   middlewares:
     # Wide on purpose: thousands of people can share one address behind a mobile operator.
@@ -29,6 +27,10 @@ http:
         average: 100
         burst: 200
         sourceCriterion: { requestHeaderName: X-Real-Ip }
+    # The site makes the same page for everyone and needs none. The refresh cookie would come to
+    # it with every address that only looks as if it were under /auth/refresh.
+    without-cookies:
+      headers: { customRequestHeaders: { Cookie: "" } }
     small-bodies:
       buffering:
         maxRequestBodyBytes: 65536

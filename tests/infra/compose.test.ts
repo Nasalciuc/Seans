@@ -163,6 +163,15 @@ describe.each([
   });
 });
 
+describe('the edge', () => {
+  it('sends the site no cookies: the refresh token would be among them', () => {
+    const routes = readFileSync(new URL('infra/traefik/routes.yaml', root), 'utf8');
+    const [, site] = /^ {4}web:\n((?: {6}.*\n)+)/m.exec(routes) ?? [];
+    expect(site).toMatch(/middlewares: \[.*\bwithout-cookies\b/);
+    expect(routes).toMatch(/^ {4}without-cookies:\n.*\bCookie: ""/m);
+  });
+});
+
 describe('the databases for tests', () => {
   it.each(servicesOf(local))('%s cannot be reached from the network', (_name, { ports = [] }) => {
     expect(ports.filter((port) => !isOnlyForThisComputer(port))).toEqual([]);
