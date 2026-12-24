@@ -119,7 +119,7 @@ pnpm start && pnpm e2e    # in that browser, against the whole system
 
 Some of the questions they answer:
 
-- 10,000 votes sent at once, with double clicks and changed minds: is the histogram exact?
+- 10,000 votes, a hundred at a time, with double clicks and changed minds: is the histogram exact?
 - An event arrives twice, or late: does anything change?
 - A replica is added while the others work: does it get its share?
 - Can anything except Traefik be reached from outside? Can a script in a review run?
