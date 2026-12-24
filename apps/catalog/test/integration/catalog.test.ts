@@ -267,6 +267,7 @@ describe('catalog', () => {
         await expect(list({ sort: FilmSort.YEAR, cursor })).rejects.toMatchObject(refused);
       }
 
+      for (const slug of ['alta-ordine-1', 'alta-ordine-2']) await add({ slug });
       const orders = [FilmSort.RATING, FilmSort.YEAR, FilmSort.RECENT];
       for (const sort of orders) {
         const { nextCursor: cursor } = await list({ sort, limit: 1 });
@@ -475,6 +476,8 @@ describe('catalog', () => {
 
   // Last: it fills the table, so that reading all of it would show.
   it('reads a page of films, not the whole table', async () => {
+    const translations = [{ locale: 'ro', title: 'Muntele de sticlă', tagline: '', overview: '' }];
+    await add({ slug: 'muntele-de-sticla', translations });
     await sql.query(`
       INSERT INTO films (slug, original_title, year, duration_min, status, rating_weighted, release_at)
       SELECT 'plin-' || n, 'Film ' || n, 1950 + n % 75, 90, 'published', random() * 10,
@@ -509,7 +512,7 @@ describe('catalog', () => {
     const soon = new Date(Date.now() + 2 * 60 * 60 * 1000);
     await catalog.getProgramme({ locale: 'ro', from: new Date(), to: soon });
     await catalog.getFilm({ locale: 'ro', slug: 'plin-7' });
-    expect(await search('sarpelle de argnt')).toContain('sarpele-de-argint');
+    expect(await search('muntelle de stcla')).toContain('muntele-de-sticla');
     await settle();
     expect((await rowsRead()) - before).toBeLessThan(2000);
   });
