@@ -22,6 +22,8 @@ export const votes = pgTable(
     accountId: uuid().notNull(),
     filmId: uuid().notNull(),
     value: smallint().notNull(),
+    /** Never before the vote it replaces, or that one would be taken back before it is added. */
+    countsAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

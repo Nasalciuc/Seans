@@ -46,7 +46,7 @@ export function encodeEvent<T extends EventType>(type: T, data: EventData<T>): u
 
 function decodeEnvelope(content: Buffer): EventEnvelope {
   const raw = parseJson(content);
-  if (typeof raw?.id !== 'string' || typeof raw.type !== 'string') {
+  if (typeof raw?.id !== 'string' || typeof raw.type !== 'string' || !raw.data) {
     throw new PermanentError('not_an_event');
   }
   const codec = codecs[raw.type as EventType];

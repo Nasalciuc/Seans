@@ -19,12 +19,6 @@ const VOTES_PER_VALUE = sql.join(
   sql`, `,
 );
 
-/**
- * When the row was really changed. `now()` is the beginning of the statement, and it may have
- * waited since then for the vote it replaces, which would be taken back before it is added.
- */
-const SAVED_AT = sql`clock_timestamp() AS saved_at`;
-
 export type Stats = typeof filmStats.$inferSelect;
 
 @Injectable()
@@ -41,20 +35,22 @@ export class VotesRepository {
    * Returns when the vote starts to count, if it does not count already.
    */
   async put(accountId: string, filmId: string, value: number): Promise<Date | undefined> {
-    const newUntil = this.newUntil(accountId);
     const { rows } = await this.db.execute<{ counts_at: string }>(sql`
       WITH vote AS (
-        INSERT INTO ${votes} (account_id, film_id, value) VALUES (${accountId}, ${filmId}, ${value})
-        ON CONFLICT (account_id, film_id)
-          DO UPDATE SET value = excluded.value, updated_at = now()
-        RETURNING old.value AS before, new.value AS after, ${SAVED_AT}
+        INSERT INTO ${votes} AS mine (account_id, film_id, value, counts_at)
+        VALUES (${accountId}, ${filmId}, ${value}, greatest(now(), ${this.newUntil(accountId)}))
+        ON CONFLICT (account_id, film_id) DO UPDATE SET
+          value = excluded.value,
+          counts_at = greatest(mine.counts_at, excluded.counts_at),
+          updated_at = now()
+        RETURNING old.value AS before, new.value AS after, new.counts_at
       ), changed AS (
         INSERT INTO ${voteDeltas} (film_id, value, delta, counts_at)
-        SELECT ${filmId}, d.value, d.delta, greatest(saved_at, ${newUntil})
+        SELECT ${filmId}, d.value, d.delta, counts_at
         FROM vote, LATERAL (VALUES (before, -1), (after, 1)) AS d (value, delta)
         WHERE before IS DISTINCT FROM after AND d.value IS NOT NULL
       )
-      SELECT ${newUntil} AS counts_at FROM vote WHERE ${newUntil} > saved_at`);
+      SELECT counts_at FROM vote WHERE counts_at > clock_timestamp()`);
     return rows[0] && new Date(rows[0].counts_at);
   }
 
@@ -62,10 +58,10 @@ export class VotesRepository {
     await this.db.execute(sql`
       WITH gone AS (
         DELETE FROM ${votes} WHERE account_id = ${accountId} AND film_id = ${filmId}
-        RETURNING value, ${SAVED_AT}
+        RETURNING value, greatest(counts_at, now()) AS counts_at
       )
       INSERT INTO ${voteDeltas} (film_id, value, delta, counts_at)
-      SELECT ${filmId}, value, -1, greatest(saved_at, ${this.newUntil(accountId)}) FROM gone`);
+      SELECT ${filmId}, value, -1, counts_at FROM gone`);
   }
 
   /**

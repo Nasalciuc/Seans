@@ -1,0 +1,1 @@
+ALTER TABLE "votes" ADD COLUMN "counts_at" timestamp with time zone DEFAULT now() NOT NULL;
