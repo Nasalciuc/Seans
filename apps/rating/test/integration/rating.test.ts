@@ -115,7 +115,7 @@ describe('rating', () => {
     deliver(bus, 'rating', 'catalog.film.published', { filmId, slug: 'film', releaseAt, version });
 
   describe('votes', () => {
-    it('counts 10,000 votes arriving at once exactly, double clicks included', async () => {
+    it('counts 10,000 votes exactly, a hundred at a time and double clicks included', async () => {
       const filmId = crypto.randomUUID();
       const voters = Array.from({ length: 5000 }, () => person());
       const clicks = voters.flatMap((who, i) => [
@@ -204,7 +204,8 @@ describe('rating', () => {
     });
 
     it('promises no moment that has passed while the vote was waiting', async () => {
-      const [filmId, accountId] = [crypto.randomUUID(), bornAt(Date.now() - HOUR_MS + 1000)];
+      const grownUp = Date.now() + 1500;
+      const [filmId, accountId] = [crypto.randomUUID(), bornAt(grownUp - HOUR_MS)];
       // Another vote of the same person is being saved. This one has to wait for it, and the
       // account comes of age in the meantime.
       await sql.query('BEGIN');
@@ -213,8 +214,18 @@ describe('rating', () => {
         accountId,
         filmId,
       ]);
+      await sql.query(
+        'INSERT INTO vote_deltas (film_id, value, delta, counts_at) VALUES ($1, 4, 1, now())',
+        [filmId],
+      );
       const answer = rating.putVote({ filmId, value: 8 }, person(accountId));
-      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await eventually(async () => {
+        const { rowCount } = await sql.query(`SELECT FROM pg_locks
+          WHERE NOT granted AND transactionid = pg_current_xact_id()::xid`);
+        expect(rowCount).toBe(1);
+      });
+      expect(Date.now(), 'it began to wait too late').toBeLessThan(grownUp);
+      await new Promise((resolve) => setTimeout(resolve, grownUp - Date.now() + 50));
       await sql.query('COMMIT');
       expect((await answer).countsAt).toBeUndefined();
     });
