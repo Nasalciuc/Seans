@@ -12,8 +12,8 @@ adds their sums to `film_stats`.
 
 **What it costs.** On the page of a film the average is about a second old, more if the sums take
 longer or fail. The lists take it from the catalogue, which is told of a change at most every five
-seconds. What a page is kept for comes on top. The person sees their own vote at once, from their
-own data.
+seconds and keeps the beginning of a list for a minute. What a page is kept for comes on top. The
+person sees their own vote at once, from their own data.
 
 **What else came for free.** A change has a due time. Votes of accounts younger than an hour are
 saved, but count when the account is an hour old, so accounts made in the minute of a premiere
