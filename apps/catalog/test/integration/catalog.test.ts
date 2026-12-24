@@ -257,8 +257,18 @@ describe('catalog', () => {
       expect(new Set(original).size).toBe(25);
     });
 
-    it('refuses a cursor someone made up', async () => {
-      await expect(list({ cursor: 'eyJhIjoxfQ' })).rejects.toMatchObject({ reason: 'bad_cursor' });
+    it('refuses a cursor someone made up, or one from a list in another order', async () => {
+      const refused = { reason: 'bad_cursor' };
+      await expect(list({ cursor: 'eyJhIjoxfQ' })).rejects.toMatchObject(refused);
+
+      const orders = [FilmSort.RATING, FilmSort.YEAR, FilmSort.RECENT];
+      for (const sort of orders) {
+        const { nextCursor: cursor } = await list({ sort, limit: 1 });
+        expect((await list({ sort, limit: 1, cursor })).films).toHaveLength(1);
+        for (const other of orders.filter((order) => order !== sort)) {
+          await expect(list({ sort: other, cursor })).rejects.toMatchObject(refused);
+        }
+      }
     });
 
     it('takes a film off the list of those to come as soon as it is out', async () => {

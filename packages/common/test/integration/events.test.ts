@@ -25,6 +25,16 @@ describe('EventBus', () => {
   const waiting = (queue: string) =>
     withBroker(broker.url, async (channel) => (await channel.checkQueue(queue)).messageCount);
 
+  /** The next message of a queue, as soon as there is one. */
+  const take = (queue: string) =>
+    eventually(() =>
+      withBroker(broker.url, async (channel) => {
+        const message = await channel.get(queue, { noAck: true });
+        if (!message) throw new Error(`nothing in ${queue} yet`);
+        return message;
+      }),
+    );
+
   it('delivers to every service, once per service', async () => {
     const received: string[] = [];
     const listen = (name: string) => async (event: EventEnvelope<'rating.film.updated'>) => {
@@ -68,13 +78,7 @@ describe('EventBus', () => {
     });
     await bus('sender').publish('rating.film.updated', data, { id: 'evt-1' });
 
-    const dead = await eventually(() =>
-      withBroker(broker.url, async (channel) => {
-        const message = await channel.get(`${service}.dlq`, { noAck: true });
-        if (!message) throw new Error('nothing in the dead-letter queue yet');
-        return message;
-      }),
-    );
+    const dead = await take(`${service}.dlq`);
     expect(attempts).toBe(3);
     expect(dead.properties.messageId).toBe('evt-1');
     expect(dead.properties.headers?.['x-error']).toBe('always');
@@ -89,15 +93,20 @@ describe('EventBus', () => {
         throw new PermanentError('no such film');
       },
     });
+    const firstAttempt = { headers: { 'x-attempt': 1 } };
     await bus('sender').publish('rating.film.updated', data);
-    await eventually(async () => expect(await waiting(`${service}.dlq`)).toBe(1));
+    expect((await take(`${service}.dlq`)).properties).toMatchObject(firstAttempt);
     expect(attempts).toBe(1);
 
-    await withBroker(broker.url, async (channel) => {
-      channel.sendToQueue(service, Buffer.from('not an event'));
-      await channel.close();
-    });
-    await eventually(async () => expect(await waiting(`${service}.dlq`)).toBe(2));
+    for (const nonsense of ['not an event', 'null', '{}']) {
+      await withBroker(broker.url, async (channel) => {
+        channel.sendToQueue(service, Buffer.from(nonsense));
+        await channel.close();
+      });
+      const { content, properties } = await take(`${service}.dlq`);
+      expect(String(content)).toBe(nonsense);
+      expect(properties).toMatchObject(firstAttempt);
+    }
     expect(attempts).toBe(1);
   });
 
