@@ -2,7 +2,15 @@
 // Creates .secrets/ for docker compose and for local development. Existing files are kept,
 // so running it again after a new secret is introduced only adds what is missing.
 import { createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,9 +26,17 @@ const created = [];
 function secret(name, make) {
   if (!existsSync(pathOf(name))) {
     // Under another name first: a run that is cut short must not leave half a file behind.
-    writeFileSync(`${pathOf(name)}.new`, make());
-    renameSync(`${pathOf(name)}.new`, pathOf(name));
-    created.push(name);
+    const draft = `${pathOf(name)}.${process.pid}`;
+    writeFileSync(draft, make());
+    try {
+      // Unlike a rename, it replaces nothing. If another run was faster, its secret stays.
+      linkSync(draft, pathOf(name));
+      created.push(name);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    } finally {
+      rmSync(draft);
+    }
   }
   // Containers run as another user and must be able to read it; the folder is closed. Said each
   // time, because a strict umask takes it back, here and in files that were put here by hand.
@@ -29,7 +45,8 @@ function secret(name, make) {
 
 /** The same secret in two files. The second is made from the first, now or in a later run. */
 function pair([first, make], [second, derive]) {
-  if (!existsSync(pathOf(first)) && existsSync(pathOf(second))) {
+  // In this order, or a run that makes both at this moment would look like a lost file.
+  if (existsSync(pathOf(second)) && !existsSync(pathOf(first))) {
     console.error(
       `${second} is here, but ${first} is not. They hold the same secret, and a new ${first} ` +
         `would not fit. Put the old one back. Or delete ${second} as well, together with the ` +

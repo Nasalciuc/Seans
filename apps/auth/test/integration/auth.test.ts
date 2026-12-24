@@ -19,7 +19,7 @@ import { AccessTokenVerifier, RefreshTokens } from '@seans/common/tokens';
 import { AuthServiceService } from '@seans/contracts/auth';
 import type { OtpRequested } from '@seans/contracts/events';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { serviceOptions } from '../../src/auth.module.js';
 import { readConfig } from '../../src/config.js';
 import { SessionGuard, SUSPEND_ROTATION_KEY } from '../../src/session-guard.js';
@@ -295,6 +295,32 @@ describe('auth', () => {
       expect(await replay.json()).toEqual({ error: { code: 'session_closed' } });
       // The owner is out as well: nobody can tell which of the two is the thief.
       expect((await refresh(first ?? '')).status).toBe(401);
+    });
+
+    it('hears about sessions closed elsewhere, whatever our own clock says', async () => {
+      const guard = app.get(SessionGuard);
+      const [first, second] = [(await login()).identity, (await login()).identity];
+      const hearsAbout = async ({ sessionId }: typeof first) => {
+        await db.query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [sessionId]);
+        await guard.poll();
+        return guard.isClosed(sessionId);
+      };
+      onTestFinished(() => void vi.useRealTimers());
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await guard.poll();
+      expect(await hearsAbout(first)).toBe(true);
+      // Someone has noticed, and sets it right.
+      vi.useRealTimers();
+      expect(await hearsAbout(second)).toBe(true);
+    });
+
+    it('knows from the start which sessions were closed long ago', async () => {
+      const { identity } = await login();
+      await db.query(`UPDATE sessions SET revoked_at = now() - interval '20 days' WHERE id = $1`, [
+        identity.sessionId,
+      ]);
+      const { instance } = await start([boss, chief, deputy].join());
+      expect(instance.get(SessionGuard).isClosed(identity.sessionId)).toBe(true);
     });
 
     it('does not rotate while the lever is on, and does not let anyone forget it on', async () => {

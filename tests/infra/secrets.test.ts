@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
+import { once } from 'node:events';
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -65,8 +66,7 @@ describe('pnpm secrets', () => {
     expect(readdirSync(folder)).not.toContain(first);
   });
 
-  it('writes the same secret in both files of a pair', () => {
-    run();
+  const expectPairsToFit = () => {
     const spki = { type: 'spki', format: 'pem' } as const;
     const fromPrivate = createPublicKey(createPrivateKey(read('access_private_key')));
     expect(read('access_public_keys')).toBe(fromPrivate.export(spki));
@@ -79,5 +79,21 @@ describe('pnpm secrets', () => {
       expect(password.length).toBeGreaterThan(30);
       expect(read(conf)).toContain(password);
     }
+  };
+
+  it('writes the same secret in both files of a pair', () => {
+    run();
+    expectPairsToFit();
+  });
+
+  it('does that also when it is started several times at once', async () => {
+    const runs = Array.from({ length: 6 }, () =>
+      once(spawn(process.execPath, [script, folder]), 'close'),
+    );
+    const statuses = (await Promise.all(runs)).map(([status]) => status);
+    expect(statuses).toEqual(Array(6).fill(0));
+    expectPairsToFit();
+    const drafts = readdirSync(folder).filter((name) => /\d$/.test(name));
+    expect(drafts).toEqual([]);
   });
 });

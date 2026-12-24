@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { INestApplicationContext } from '@nestjs/common';
 import { EventBus, type EventEnvelope } from '@seans/common/events';
@@ -231,7 +232,7 @@ describe('rating', () => {
         expect(rowCount).toBe(1);
       });
       expect(Date.now(), 'it began to wait too late').toBeLessThan(grownUp);
-      await new Promise((resolve) => setTimeout(resolve, grownUp - Date.now() + 50));
+      await sleep(grownUp - Date.now() + 50);
       await sql.query('COMMIT');
       expect((await answer).countsAt).toBeUndefined();
     });
@@ -264,7 +265,7 @@ describe('rating', () => {
       const firstTime = await takenAt();
       for (let i = 0; i < 5; i++) {
         await rating.putVote({ filmId, value: 10 }, person());
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await sleep(300);
       }
       await eventually(async () => expect(heard().at(-1)?.data.votes).toBe(6), 8000);
       expect((await takenAt()) - firstTime).toBeGreaterThanOrEqual(5000);
@@ -306,6 +307,32 @@ describe('rating', () => {
       questions = 0;
       for (let i = 0; i < 10; i++) await rating.putVote({ filmId, value: 5 }, person());
       expect(questions).toBe(1);
+    });
+
+    it('saves nothing for a caller that has given up meanwhile', async () => {
+      const [filmId, ana] = [crypto.randomUUID(), person()];
+      const { getFilmsByIds } = catalog;
+      onTestFinished(() => void Object.assign(catalog, { getFilmsByIds }));
+      const answered: Promise<unknown>[] = [];
+      catalog.getFilmsByIds = () => {
+        const answer = sleep(600).then(() => ({ films: [film(filmId)] }));
+        answered.push(answer);
+        return answer;
+      };
+      const impatient = { ...ana, deadlineMs: 200 };
+      const body = 'Trimisă de două ori, fiindcă prima dată nu a răspuns nimeni.';
+      const calls = [
+        rating.putVote({ filmId, value: 3 }, impatient),
+        rating.putReview({ filmId, body }, impatient),
+        rating.addToWatchlist({ filmId }, impatient),
+      ];
+      const gaveUp = { reason: 'service_timeout' };
+      await Promise.all(calls.map((call) => expect(call).rejects.toMatchObject(gaveUp)));
+      expect(answered).toHaveLength(3);
+      await Promise.all(answered);
+      await sleep(300);
+      const nothing = { vote: undefined, inWatchlist: false, review: undefined };
+      await expect(rating.getMyFilmState({ filmId }, ana)).resolves.toMatchObject(nothing);
     });
 
     it('opens when the film comes out, not before', async () => {

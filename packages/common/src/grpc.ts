@@ -14,6 +14,7 @@ import {
 import type { Role } from './tokens.js';
 
 export type { Metadata } from '@grpc/grpc-js';
+export type ServerCall = Pick<grpc.ServerUnaryCall<unknown, unknown>, 'cancelled'>;
 
 /* ---------------------------------------------------------------- types -- */
 
@@ -43,6 +44,7 @@ export type GrpcHandlers<S extends GrpcService> = {
   [M in keyof S]: (
     request: Request<S[M]>,
     metadata: grpc.Metadata,
+    call: ServerCall,
   ) => Promise<Response<S[M]>> | Response<S[M]>;
 };
 
@@ -71,6 +73,14 @@ export function requireAdmin(metadata: grpc.Metadata): Identity {
 }
 
 export const requestIdOf = (metadata: grpc.Metadata) => text(metadata, 'x-request-id');
+
+/**
+ * For a change that needed something slow first. A caller that has given up may have asked for
+ * something else since then, and the older wish must not be the last one to arrive.
+ */
+export function requireCaller({ cancelled }: ServerCall): void {
+  if (cancelled) throw new DomainError('DEADLINE_EXCEEDED', 'caller_gone');
+}
 
 /** Services check their own input: the gateway is not the only possible caller. */
 export function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {

@@ -7,16 +7,16 @@
 set -euo pipefail
 
 # Puts the password of a role into a variable. It comes from the secret the service itself uses,
-# which is an address: there, special characters look like %40. Without secrets (local
-# development), it is the name of the role.
+# which is an address: there, special characters look like %40, and a % like %25. Without secrets
+# (local development), it is the name of the role.
 read_password() { # variable, role, secret
   local file=/run/secrets/$3 encoded
   if [[ ! -r $file ]]; then
     printf -v "$1" '%s' "$2"
     return
   fi
-  if ! [[ $(<"$file") =~ ^[a-z]+://[^:@/?]+:([^@/?]+)@[^?]+$ ]]; then
-    echo "$3 has to look like postgres://role:password@host/database" >&2
+  if ! [[ $(<"$file") =~ ^[a-z]+://[^:@/?]+:(([^@/?%]|%[[:xdigit:]]{2})+)@[^?]+$ ]]; then
+    echo "$3 has to look like postgres://role:password@host/database, with %25 for a %" >&2
     exit 1
   fi
   # A backslash of its own is only a backslash.

@@ -133,7 +133,8 @@ export const meSchema = z
   .meta({ id: 'Me' });
 
 export const updateMeBody = z.object({
-  displayName: z.string().max(80).optional(),
+  // Which letters and signs a name can have is decided by users.
+  displayName: z.string().normalize('NFC').trim().min(2).max(40).optional(),
   locale: z.enum(['ro', 'ru']).optional(),
 });
 

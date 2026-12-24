@@ -133,7 +133,8 @@
                 "properties": {
                   "displayName": {
                     "type": "string",
-                    "maxLength": 80
+                    "minLength": 2,
+                    "maxLength": 40
                   },
                   "locale": {
                     "type": "string",
