@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { startTransition, useOptimistic } from 'react';
 import { publicApi } from '@/shared/api/browser';
 import { unwrap } from '@/shared/api/error';
 import type { FilmPage } from '@/shared/api/types';
@@ -32,12 +33,14 @@ export function Browser({
 }) {
   const { locale, t } = useI18n();
   const path = usePathname();
-  const address = useSearchParams();
+  // What was chosen shows at once, and the address follows a moment later.
+  const [address, showChosen] = useOptimistic<URLSearchParams>(useSearchParams());
   const sort = known(SORTS, address.get('ordine')) ?? 'nota';
   const kind = known(KINDS, address.get('tip'));
   const upcoming = address.get('premiere') === 'da';
   const filtered = sort !== 'nota' || kind !== undefined || upcoming;
 
+  const everything = { pages: [first], pageParams: [''] };
   const films = useInfiniteQuery({
     queryKey: ['films', locale, genre, sort, kind, upcoming],
     queryFn: ({ pageParam }) =>
@@ -57,17 +60,18 @@ export function Browser({
       ),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
-    ...(!filtered && {
-      initialData: { pages: [first], pageParams: [''] },
-      initialDataUpdatedAt: madeAt,
-    }),
-    placeholderData: (previous) => previous,
+    ...(!filtered && { initialData: everything, initialDataUpdatedAt: madeAt }),
+    // The list from before, or the one that came with the page, until there is an answer.
+    placeholderData: (previous) => previous ?? everything,
   });
 
   // Not through the router: it would ask the server for this page again, which is the same with
-  // any filter, and the choice would wait for the answer.
+  // any filter, and wait for the answer.
   const show = (filters: URLSearchParams) =>
-    history.replaceState(null, '', filters.size > 0 ? `${path}?${filters}` : path);
+    startTransition(() => {
+      showChosen(filters);
+      history.replaceState(null, '', filters.size > 0 ? `${path}?${filters}` : path);
+    });
   const change = (name: string, value: string | null) => {
     const next = new URLSearchParams(location.search);
     if (value === null) next.delete(name);
