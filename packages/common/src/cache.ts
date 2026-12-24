@@ -49,11 +49,8 @@ export interface CachePolicy {
  * takes longer all the same is not kept, because somebody else may have a newer value by then.
  */
 const LONGEST_LOAD_MS = 10_000;
-const HOUR_MS = 60 * 60 * 1000;
-/** No value is kept longer, whatever its policy says. */
-const LONGEST_MS = 24 * HOUR_MS;
-/** A mark outlives every value it made invalid, also one that was still loading back then. */
-const MARK_MS = LONGEST_MS + HOUR_MS;
+/** A value ends with its mark, so in two hours everything is loaded again at least once. */
+const MARK_MS = 2 * 60 * 60 * 1000;
 
 /** One second, give or take 10%. */
 const jitterMs = () => 900 + Math.random() * 200;
@@ -66,7 +63,7 @@ const markKey = (name: string) => `mark:${name}`;
  * - Lifetimes vary by ±10%, so keys written together do not expire together.
  * - What was forgotten does not come back, not even from a load that had already started, here
  *   or on another instance: every value remembers the mark it was loaded under, and `forget`
- *   changes the mark.
+ *   changes the mark. If Redis throws a mark away to make room, its values are worth nothing.
  * - If Redis is down, reads go to the source. The page is slower, not broken.
  */
 export class ReadThroughCache {
@@ -112,16 +109,23 @@ export class ReadThroughCache {
   ): Promise<{ entry: Entry<T> | null; start: Start | null }> {
     const at = Date.now();
     try {
-      const [raw, mark] = await this.redis.mget(key, markKey(group));
-      const start = { mark: mark ?? '', at };
+      const [raw, known] = await this.redis.mget(key, markKey(group));
+      const mark = known ?? (await this.newMark(group));
+      const start = { mark, at };
       const entry = raw ? (JSON.parse(raw) as Entry<T>) : null;
-      if (entry?.mark === start.mark) return { entry, start };
+      if (entry?.mark === mark) return { entry, start };
       cacheRequests.inc({ cache: this.name, result: 'miss' });
       return { entry: null, start };
     } catch {
       cacheRequests.inc({ cache: this.name, result: 'error' });
       return { entry: null, start: null };
     }
+  }
+
+  /** Another one if somebody was faster. */
+  private async newMark(group: string): Promise<string> {
+    const mark = crypto.randomUUID();
+    return (await this.redis.set(markKey(group), mark, 'PX', MARK_MS, 'NX', 'GET')) ?? mark;
   }
 
   /** Concurrent misses in this process share one load, unless something was forgotten between them. */
@@ -171,7 +175,7 @@ export class ReadThroughCache {
     const { ttlSeconds, missingTtlSeconds = ttlSeconds } = policy;
     const ttlMs = (value === null ? missingTtlSeconds : ttlSeconds) * jitterMs();
     const entry: Entry<T> = { value, mark, freshUntil: Date.now() + ttlMs };
-    const expiresIn = Math.min(Math.ceil(ttlMs + policy.staleSeconds * 1000), LONGEST_MS);
+    const expiresIn = Math.ceil(ttlMs + policy.staleSeconds * 1000);
     await this.redis.set(key, JSON.stringify(entry), 'PX', expiresIn).catch(() => {});
   }
 }
