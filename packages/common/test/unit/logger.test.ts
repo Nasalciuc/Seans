@@ -43,6 +43,12 @@ describe('logs', () => {
     expect(json).toMatchObject({ service: 'test', level: 'info', msg: 'message', filmId: 'f-1' });
   });
 
+  it('do not let an object write itself in its own way', () => {
+    const { text } = logged({ payload: { filmId: 'f-1', toJSON: () => ({ password: 'abc' }) } });
+    expect(text).toContain('f-1');
+    expect(text).not.toContain('abc');
+  });
+
   it('show the query that failed, not the values', () => {
     const { text, json } = logged({ err: refusedRow() });
     expect(text).not.toContain('ana@example.com');

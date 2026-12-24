@@ -45,10 +45,18 @@ export function encodeEvent<T extends EventType>(type: T, data: EventData<T>): u
 }
 
 function decodeEnvelope(content: Buffer): EventEnvelope {
-  const raw = JSON.parse(content.toString('utf8')) as Record<string, unknown>;
+  const raw = parseJson(content);
   const codec = codecs[raw.type as EventType];
   if (!codec || typeof raw.id !== 'string') throw new PermanentError('unknown_event');
   return { ...raw, data: codec.fromJSON(raw.data) } as unknown as EventEnvelope;
+}
+
+function parseJson(content: Buffer): Record<string, unknown> {
+  try {
+    return JSON.parse(content.toString('utf8'));
+  } catch {
+    throw new PermanentError('not_json');
+  }
 }
 
 /** Retrying will not help: the message goes straight to the dead-letter queue. */
@@ -203,7 +211,17 @@ export class EventBus {
   async subscribe(handlers: EventHandlers, options: { prefetch?: number } = {}): Promise<void> {
     const queue = this.service;
     const dead = `${queue}.dlq`;
-    const retryQueue = (attempt: number) => `${queue}.retry.${attempt + 1}`;
+    const assertDead = (channel: ConfirmChannel) =>
+      channel.assertQueue(dead, { durable: true, messageTtl: KEEP_DEAD_MS, arguments: QUORUM });
+    /** A message waits in one of these until its time is up, then returns to the main queue. */
+    const assertRetry = (channel: ConfirmChannel, attempt: number) =>
+      channel.assertQueue(`${queue}.retry.${attempt + 1}`, {
+        durable: true,
+        messageTtl: this.retryDelaysMs[attempt],
+        deadLetterExchange: '',
+        deadLetterRoutingKey: queue,
+        arguments: HANDS_OVER,
+      });
     // Replaced at every reconnection.
     let current: ConfirmChannel;
 
@@ -213,11 +231,7 @@ export class EventBus {
       setup: async (channel: ConfirmChannel) => {
         current = channel;
         await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
-        await channel.assertQueue(dead, {
-          durable: true,
-          messageTtl: KEEP_DEAD_MS,
-          arguments: QUORUM,
-        });
+        await assertDead(channel);
         await channel.assertQueue(queue, {
           durable: true,
           deadLetterExchange: '',
@@ -227,16 +241,7 @@ export class EventBus {
         for (const type of Object.keys(handlers)) {
           await channel.bindQueue(queue, EXCHANGE, type);
         }
-        // A message waits in one of these until its time is up, then returns to the main queue.
-        for (const [attempt, delay] of this.retryDelaysMs.entries()) {
-          await channel.assertQueue(retryQueue(attempt), {
-            durable: true,
-            messageTtl: delay,
-            deadLetterExchange: '',
-            deadLetterRoutingKey: queue,
-            arguments: HANDS_OVER,
-          });
-        }
+        for (const attempt of this.retryDelaysMs.keys()) await assertRetry(channel, attempt);
       },
     });
     consumer.on('error', (err) => this.logger.error({ err }, 'consumer channel error'));
@@ -248,7 +253,11 @@ export class EventBus {
       if (outcome.type !== 'done') {
         const attempt = Number(message.properties.headers?.['x-attempt'] ?? 0);
         const canRetry = outcome.type === 'retry' && attempt < this.retryDelaysMs.length;
-        const target = canRetry ? retryQueue(attempt) : dead;
+        // It is there already, unless somebody has deleted it. The broker confirms also what goes
+        // nowhere, so the message would be lost.
+        const { queue: target } = await (canRetry
+          ? assertRetry(channel, attempt)
+          : assertDead(channel));
         const { messageId, type } = message.properties;
         eventsConsumed.inc({ type: String(type), outcome: canRetry ? 'retried' : 'dead' });
         this.logger[canRetry ? 'warn' : 'error'](
@@ -293,8 +302,7 @@ export class EventBus {
       eventHandled.publish({ service: this.service, id: event.id } satisfies EventHandled);
       return { type: 'done' };
     } catch (error) {
-      const permanent = error instanceof PermanentError || error instanceof SyntaxError;
-      return { type: permanent ? 'dead' : 'retry', error };
+      return { type: error instanceof PermanentError ? 'dead' : 'retry', error };
     }
   }
 
