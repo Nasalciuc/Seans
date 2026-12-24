@@ -14,7 +14,7 @@ import { fill, formatDuration, formatNumber, formatRating, genreInText } from '@
 import { formatDay, formatTime } from '@/shared/lib/time';
 import { Countdown } from '@/shared/ui/countdown';
 import { Poster } from '@/shared/ui/poster';
-import { fittingSize } from '@/shared/ui/title-width';
+import { widestWord } from '@/shared/ui/title-width';
 
 type Props = PageParams<{ slug: string }>;
 
@@ -65,8 +65,9 @@ export default async function FilmPage(props: Props) {
         <div className="grid grid-cols-1 content-start gap-7">
           <header className="@container grid grid-cols-1 gap-3">
             <h1
+              // Smaller, if that is what its longest word needs to stay in one piece.
               style={{
-                fontSize: `clamp(1.5rem, ${fittingSize(film.title)}cqw, clamp(2rem, 5vw, 3.75rem))`,
+                fontSize: `clamp(1.5rem, ${100 / widestWord(film.title)}cqw, clamp(2rem, 5vw, 3.75rem))`,
               }}
               className="font-display leading-[1.02] font-extrabold tracking-[-0.03em]"
             >

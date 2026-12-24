@@ -16,14 +16,14 @@ const WIDTHS: [number, string][] = [
 ];
 const byLetter = new Map(WIDTHS.flatMap(([width, letters]) => [...letters].map((l) => [l, width])));
 
+/** A small letter is at most 0.87 as wide as its capital, with the narrow spacing of headings. */
+const SMALL = 0.87;
+
 const widthOf = (word: string) =>
-  [...word.toUpperCase()].reduce((total, letter) => total + (byLetter.get(letter) ?? 1), 0);
+  [...word].reduce((total, letter) => {
+    const capital = letter.toUpperCase();
+    return total + (byLetter.get(capital) ?? 1) * (letter === capital ? 1 : SMALL);
+  }, 0);
 
 /** The width of the longest word: a title breaks at its ordinary spaces, never inside a word. */
 export const widestWord = (title: string): number => Math.max(...title.split(' ').map(widthOf));
-
-/**
- * The size, in hundredths of the width, at which the longest word of a heading fits. Its small
- * letters take at most 0.87 of what capitals would, with the narrow spacing of our headings.
- */
-export const fittingSize = (title: string): number => 100 / (0.87 * widestWord(title));

@@ -47,7 +47,7 @@ export function Poster({ title, slug, posterUrl, art, children, eager = false, c
   }
 
   const { background, ink, accent, motif } = art ?? pick(slug);
-  const size = Math.min(LARGEST, ROOM / widestWord(title));
+  const size = Math.min(LARGEST, ROOM / widestWord(title.toUpperCase()));
   const colours = {
     '--art-paper': background,
     '--art-ink': ink,
