@@ -164,11 +164,12 @@ describe('ReadThroughCache', () => {
     expect(await cache.get(`${key}:other`, policy, async () => 'new')).toBe('old');
   });
 
-  it('keeps no value longer than the mark that can make it invalid', async () => {
-    const days = { ttlSeconds: 3 * 24 * 3600, staleSeconds: 24 * 3600 };
-    await cache.forget(key);
-    await cache.get(key, days, async () => 'value');
-    expect(await redis.pttl(key)).toBeLessThan(await redis.pttl(`mark:${key}`));
+  it('does not trust a value after Redis has thrown away what said that it is old', async () => {
+    const grouped = { ...policy, group: uniqueName('lists') };
+    await cache.get(key, grouped, async () => 'old');
+    await cache.forget(grouped.group);
+    await redis.del(`mark:${grouped.group}`);
+    expect(await cache.get(key, grouped, async () => 'new')).toBe('new');
   });
 
   it('does not keep what took too long to load', async () => {
