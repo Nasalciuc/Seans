@@ -1,0 +1,229 @@
+@import "tailwindcss";
+
+/*
+ * Two moods. "Foaier" is printed paper, for browsing. "Sală" is the room once the lights are
+ * off. Every colour of the site is one of these names.
+ */
+:root {
+  --bg: #f4eee3;
+  --surface: #fbf8f2;
+  --ink: #1b1612;
+  --muted: #6f655a;
+  --line: #ddd2c2;
+  --accent: #ca3015;
+  --on-accent: #ffffff;
+  --live: #985a00;
+  --flap: #211a15;
+  --flap-ink: #f6f0e6;
+  color-scheme: light;
+}
+[data-theme="sala"] {
+  --bg: #0f0c0a;
+  --surface: #1a1512;
+  --ink: #f4eee3;
+  --muted: #a89c8d;
+  --line: #2c2520;
+  --accent: #ff5a3c;
+  --on-accent: #1b0d08;
+  --live: #ffb52e;
+  --flap: #2a221c;
+  --flap-ink: #f6f0e6;
+  color-scheme: dark;
+}
+
+/*
+ * The lights go down slowly, but only when someone turns them off. The colours themselves change,
+ * in one place, and whatever is drawn with them keeps in step. If each element changed on its
+ * own, a text inside a link would be left behind, dark on dark.
+ */
+@property --bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --line {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+html[data-dimming] {
+  transition:
+    --bg 900ms ease,
+    --surface 900ms ease,
+    --ink 900ms ease,
+    --muted 900ms ease,
+    --line 900ms ease;
+}
+/* A button that also blends its colours by itself would be late. */
+html[data-dimming] * {
+  transition: none;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-live: var(--live);
+
+  --font-display: var(--font-unbounded);
+  --font-sans: var(--font-onest);
+  --font-digits: var(--font-jetbrains);
+
+  /* From here on the menu fits in the header, also in Russian. Below, it is at the bottom. */
+  --breakpoint-menu: 53rem;
+
+  --radius-field: 6px;
+  --radius-ticket: 14px;
+
+  --text-*: initial;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.55;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.45;
+  --text-xl: 1.75rem;
+  --text-xl--line-height: 1.15;
+  /* A little smaller on the narrowest phones, where „посмотреть” would not fit. */
+  --text-2xl: clamp(2.25rem, 11.5vw, 2.5rem);
+  --text-2xl--line-height: 1.08;
+  --text-3xl: 4rem;
+  --text-3xl--line-height: 1;
+}
+
+@layer base {
+  html {
+    --font-unbounded:
+      var(--font-unbounded-romanian), var(--font-unbounded-cyrillic), var(--font-unbounded-latin),
+      system-ui, sans-serif;
+    --font-onest:
+      var(--font-onest-romanian), var(--font-onest-cyrillic), var(--font-onest-latin), system-ui,
+      sans-serif;
+    --font-jetbrains: var(--font-jetbrains-digits), ui-monospace, monospace;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    text-size-adjust: 100%;
+    scroll-padding-top: 1.5rem;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    /* Titles and names come from elsewhere, and some words there are longer than their place. */
+    overflow-wrap: break-word;
+  }
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+  }
+  button,
+  [type="submit"],
+  summary {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: not-allowed;
+  }
+  /* Chrome draws it blue, whatever the page looks like. */
+  ::-webkit-search-cancel-button {
+    filter: grayscale(1);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/*
+ * The ticket: one shape for every film. The stub hangs from the poster by a perforation, and
+ * the two notches are real holes, so whatever is behind the ticket shows through.
+ */
+@utility ticket-top {
+  --notch: 9px;
+  mask:
+    radial-gradient(circle var(--notch) at 0 100%, #0000 97%, #000) 0 0 / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 100%, #0000 97%, #000) 100% 0 / 51% 100% no-repeat;
+}
+@utility ticket-stub {
+  --notch: 9px;
+  position: relative;
+  mask:
+    radial-gradient(circle var(--notch) at 0 0, #0000 97%, #000) 0 0 / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 0, #0000 97%, #000) 100% 0 / 51% 100% no-repeat;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 calc(var(--notch) + 7px) auto;
+    height: 2px;
+    background: repeating-linear-gradient(90deg, var(--line) 0 6px, #0000 6px 11px);
+  }
+}
+
+/* A digit of the countdown: two halves of a card and the hinge between them. */
+@utility flap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.9em;
+  border-radius: 0.2em;
+  background: var(--flap);
+  color: var(--flap-ink);
+  font-family: var(--font-digits);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: calc(50% - 0.5px);
+    height: 1px;
+    background: #0a0806;
+    opacity: 0.75;
+  }
+}
+@utility flap-turn {
+  animation: flap-turn 300ms cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+@keyframes flap-turn {
+  from {
+    transform: perspective(6em) rotateX(-88deg);
+    opacity: 0.4;
+  }
+}
+
+/* Nothing, not something very short: that would still change the texts one level per frame. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

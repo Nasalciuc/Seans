@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Seans</title>
+  <path fill="#1b1612" d="M8 12h48a4 4 0 0 1 4 4v10a6 6 0 0 0 0 12v10a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V38a6 6 0 0 0 0-12V16a4 4 0 0 1 4-4z"/>
+  <circle cx="32" cy="32" r="10" fill="#d9381c"/>
+</svg>

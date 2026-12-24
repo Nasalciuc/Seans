@@ -52,7 +52,10 @@ jobs:
           pnpm --filter @seans/contracts breaking
       - name: Generated code is up to date
         run: |
+          # One on each line: the shell does not stop at a failure inside `&&`.
           pnpm gen
+          pnpm build
+          pnpm api
           # Without this, a new file that somebody forgot to commit would not count.
           git add --intent-to-add .
           git diff --exit-code

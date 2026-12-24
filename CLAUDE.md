@@ -8,12 +8,13 @@ the interface is in Romanian and Russian.
 ```bash
 pnpm secrets           # once: keys and passwords, in .secrets
 pnpm infra             # only databases, queue and mailbox: emails at :8026
-pnpm migrate && pnpm dev   # the services, from source
+pnpm migrate && pnpm dev   # services and site from source: http://localhost:3000
 
 pnpm lint && pnpm typecheck && pnpm test && pnpm boundaries   # before every commit
 pnpm test:integration  # needs `pnpm infra`
 
 pnpm gen               # after a change in packages/contracts/proto
+pnpm api               # after a change in the gateway's schemas or routes
 pnpm --filter @seans/users db:generate   # after a change in that service's schema.ts
 ```
 
@@ -23,7 +24,7 @@ pnpm --filter @seans/users db:generate   # after a change in that service's sche
 - No transaction stays open across a network call.
 - Handlers of events run twice sooner or later: they must end in the same state.
 - An event that must not be lost is written in the same transaction as the data (outbox).
-- Only the gateway retries, once, and only what can be repeated.
+- Of the services, only the gateway retries, once, and only what can be repeated.
 - Identity comes from gRPC metadata, set by the gateway. Never from a request body.
 - No HTML depends on who is logged in. Personal data is fetched by the browser.
 - A change in a contract must work with the previous version still running.
@@ -40,6 +41,9 @@ probably right.
 - `apps/<service>/src`: `config.ts`, `schema.ts`, `*.repository.ts` (SQL), `*.service.ts`
   (decisions) and `*.controller.ts` (the door, thin). A service has only those it needs: `users`
   is a door with three queries behind it.
+- `apps/web/src`: `app` (pages), `features/*` (do not import each other), `shared`. Every
+  sentence is in `i18n/ro.ts` and `i18n/ru.ts`, and the types fail if one is missing.
+- `apps/web/server`: a small server around Next.js, for the content policy.
 
 ## Style
 
@@ -51,7 +55,12 @@ probably right.
 
 ## Traps
 
-- TypeScript is 7. dependency-cruiser still needs an older one, which it gets through
-  `packageExtensions`.
+- Next.js 16.5 is newer than most of what is written about it: its own documentation is in
+  `apps/web/node_modules/next/dist/docs`. After an upgrade, look in the log of `web` for
+  "inline scripts without a fingerprint".
+- TypeScript is 7. Two tools still need an older one: `openapi-typescript` has it in its own
+  package, dependency-cruiser through `packageExtensions`.
 - A package published less than a week ago cannot be installed (`minimumReleaseAge`). That is on
   purpose.
+- The fonts are cut down to the letters of the two languages. A new letter needs new files:
+  `apps/web/src/fonts/README.md`.
