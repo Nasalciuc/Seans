@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test';
 import { expect, expectProblem, test } from '../support';
 
 test('the programme opens with the next premiere, and the clock is running', async ({ page }) => {
@@ -54,12 +55,39 @@ test('films can be found by genre, order and kind, and the address remembers', a
   await expect(page).toHaveURL(/\?ordine=an&tip=seriale$/);
   await expect(page.getByLabel('Ordinea')).toHaveValue('an');
 
+  // A choice shows at once, and does not jump back until the address has changed.
+  const premieres = page.getByLabel('Doar premierele care urmează');
+  const press = (box: HTMLInputElement) => {
+    box.click();
+    return box.checked;
+  };
+  expect(await premieres.evaluate(press)).toBe(true);
+  expect(await premieres.evaluate(press)).toBe(false);
+  await expect(page).toHaveURL(/\?ordine=an&tip=seriale$/);
+
   // An empty answer is said, not only shown.
   await page.route('**/api/v1/films?*', (route) =>
     route.fulfill({ json: { films: [], nextCursor: null } }),
   );
   await page.getByLabel('Ordinea').selectOption('Adăugate recent');
   await expect(page.getByRole('status')).toContainText('Niciun film');
+});
+
+test('a list that was filtered before keeps its place until it comes', async ({ page }) => {
+  const { promise: later, resolve: letItCome } = Promise.withResolvers<void>();
+  await page.route('**/api/v1/films?*', async (route) => {
+    await later;
+    await route.continue();
+  });
+  await page.goto('/ro/filme?tip=seriale');
+  const list = page.locator('main [aria-busy]');
+  const tickets = list.getByRole('listitem');
+  await expect(list).toHaveAttribute('aria-busy', 'true');
+  await expect(tickets).toHaveCount(24);
+  letItCome();
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await expect(tickets.getByRole('link', { name: 'Linia 22' })).toBeVisible();
+  await expect(tickets.getByRole('link', { name: 'Sintel' })).toHaveCount(0);
 });
 
 test('the list goes on when asked, with every film only once', async ({ page }) => {
@@ -104,6 +132,18 @@ test('a page asks for newer data only if it was made long ago', async ({ page })
   await expect.poll(() => asked.toSorted()).toEqual([film, reviews]);
   await page.goto('/ro/filme');
   await expect.poll(() => asked.at(-1)).toBe('/api/v1/films');
+});
+
+test('nobody finds yesterday’s page behind a link', async ({ request }) => {
+  const page = await request.get('/ro');
+  // What the browser asks for when somebody presses a link to it.
+  const behindLink = await request.get('/ro', { headers: { rsc: '1' } });
+  expect(behindLink.headers()['content-type']).toBe('text/x-component');
+  for (const answer of [page, behindLink]) {
+    const copies = answer.headers()['cache-control'];
+    expect(copies).toContain('max-age=0, s-maxage=30');
+    expect(copies).not.toContain('stale-while-revalidate');
+  }
 });
 
 test('search forgives typos and works in both languages', async ({ page }) => {
@@ -176,6 +216,14 @@ test('a film still to come cannot be rated yet', async ({ page }) => {
   await page.goto('/ro/film/gradina-de-noapte');
   await expect(page.getByText('Notele și recenziile se deschid după premieră.')).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
+});
+
+test('whoever finds a page from before the premiere gets the new one at once', async ({ page }) => {
+  await page.clock.install({ time: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  await page.goto('/ro/film/gradina-de-noapte');
+  const again = (request: Request) =>
+    request.url().includes('/ro/film/gradina-de-noapte') && request.headers().rsc === '1';
+  await page.waitForRequest(again, { timeout: 5000 });
 });
 
 test('the lights go down for every text at once', async ({ page }) => {
